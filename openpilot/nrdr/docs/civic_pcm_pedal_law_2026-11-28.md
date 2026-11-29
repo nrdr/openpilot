@@ -1,8 +1,18 @@
-# Civic Experimental PCM: pedal-like gas/brake transition (unvalidated on the road)
+# Civic Experimental PCM: pedal-like gas/brake transition
 
 Applies to the Civic without interceptor on the Nidec Experimental PCM controller. Code: `opendbc/car/honda/civic_pcm.py` (`PedalLaw`, `road_load_fraction`), wired in `opendbc/car/honda/carcontroller.py`. Switch: `HondaCarConfig.civic_pcm_pedal_law`, default on; off restores the speed-target law. Analysis: `C:\Openpilot Workspace\analysis\civic-pcm-2026-11-28`.
 
-## Problem
+## Evening revision: fewer lift-off switches and a downhill coast window
+
+The sections below this revision describe the **first** pedal-like law. Its road baseline is parent `bd24c4fe45`, opendbc `b81bc997f`, routes 33/34, physical ECON on. The evening report counted 218 switches into lift-off in 25 minutes and 23 grade-only brake episodes. These are observations on the *previous* law, not results for this revision.
+
+- Gas follows the planner's acceleration, without the added speed-error gain or acceleration integral. The table only scales the bounded gas allowance: it no longer decides that the car overshot a request beyond the table. No new low-speed acceleration map is inferred from two drives.
+- Lift-off uses uncapped demand: below −0.10 m/s², or measured filtered acceleration more than 0.15 above request. Small oscillations do not retrigger it; in confirmed free cruise near the factory set speed, leave a positive-request approach to the PCM. The comfort lead changes by at most 0.2 km/h per 100 ms relative to wheel speed. Its lower target is 1 km/h below a conservative estimate of PCM speed (transmission speed × 1.041), not 1 km/h below wheel speed. The ECU's actual learned factor and internal mode are not broadcast. A material slowdown does not wait for the comfort ramp. With no lead and fresh free-cruise data only, a small gas allowance already on the wire can taper briefly through zero; it cannot start propulsion for a negative request.
+- Only grade-dependent braking in confirmed, fresh, unobstructed cruise at or above 10 m/s gets the 2 mph allowance above the **planner's** cruise speed. Ordinary friction authority returns progressively through +2.5 mph. A new command under eight counts is withheld only within that transition, not indefinitely. Withheld friction means **coast**, never replacement throttle. The brake-light bit continues to follow the actual brake command. Lead, stopping, AEB/FCW, stale data, override, and planner slowdown at or below −0.30 m/s² bypass the allowance. The previous road-load offset and low-speed branch remain; this does not claim a change to a different car or controller.
+
+Verification: synthetic controller tests examine outgoing brake and PCM messages, including a lead arriving during the allowance. They are not a prediction of stopping distance or smoothness. No morning drives replayed. ECON, cruise mismatch calibration, and saved preferences are not changed. Firmware-in-the-loop and vehicle response remain unverified. To restore the previous experimental behavior, restore the parent and submodule pair above; switching this law off selects the older speed-target controller, **not** the evening baseline.
+
+## Problem (first revision)
 
 Measured on route `00000031--0fa3f0ec26`, 2026-11-28 (686 s in control above 18 mph):
 
