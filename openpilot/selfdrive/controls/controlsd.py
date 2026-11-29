@@ -27,6 +27,7 @@ from openpilot.sunnypilot.selfdrive.car.opendbc_config import build_sunnypilot_c
 from openpilot.sunnypilot.selfdrive.controls.controlsd_ext import ControlsExt
 from openpilot.nrdr.hooks import allow_longitudinal, apply_hud_lead, finalize_lateral_torque, stopping_inputs, vehicle_model_state
 from openpilot.nrdr.hooks.controlsd import lane_change_request
+from openpilot.nrdr.features.driver_policy.pcm_engagement import PcmEngagement
 from openpilot.nrdr.features.longitudinal.policy import longitudinal_personality, nrdr_longitudinal_enabled
 from openpilot.nrdr.features.lateral.model_source import ModelActionRamp, PTM_LAT_SMOOTH_SECONDS
 
@@ -56,6 +57,7 @@ class Controls(ControlsExt):
     self.pm = messaging.PubMaster(['carControl', 'controlsState'] + self.pm_services_ext)
 
     self.steer_limited_by_safety = False
+    self.pcm_engagement = PcmEngagement()
     self.curvature = 0.0
     self.desired_curvature = 0.0
 
@@ -234,7 +236,10 @@ class Controls(ControlsExt):
       CC.angularVelocity = self.calibrated_pose.angular_velocity.xyz.tolist()
 
     CC.cruiseControl.override = CC.enabled and not CC.longActive and (self.CP.openpilotLongitudinalControl or not self.CP_SP.pcmCruiseSpeed)
-    CC.cruiseControl.cancel = CS.cruiseState.enabled and (not longitudinal_allowed or not CC.enabled or not self.CP.pcmCruise)
+    # selfdriveState can trail this carState by a loop. A PCM engagement is cancelled as declined
+    # only once selfdrived has had time to enable on it.
+    declined = self.pcm_engagement.declined(CS.cruiseState.enabled, CC.enabled)
+    CC.cruiseControl.cancel = CS.cruiseState.enabled and (not longitudinal_allowed or declined or not self.CP.pcmCruise)
     CC.cruiseControl.resume = longitudinal_allowed and CC.enabled and CS.cruiseState.standstill and \
                               not self.sm['longitudinalPlan'].shouldStop
 
