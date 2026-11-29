@@ -2,6 +2,18 @@
 
 Applies to the Civic without interceptor on the Nidec Experimental PCM controller. Code: `opendbc/car/honda/civic_pcm.py` (`PedalLaw`, `road_load_fraction`), wired in `opendbc/car/honda/carcontroller.py`. Switch: `HondaCarConfig.civic_pcm_pedal_law`, default on; off restores the speed-target law. Analysis: `C:\Openpilot Workspace\analysis\civic-pcm-2026-11-28`.
 
+## 2026-11-29 revision: corrections after routes 35 and 36
+
+Road baseline for this revision: parent `34d53f96ee`, opendbc `8c2cdf591`, routes 35 and 36, ECON button off after the first 95 s. Analysis: `analysis/civic-pcm-2026-11-29/REPORT.md`.
+
+- Free cruise was recognised 17% of the time. The producer required `sm.all_checks`, whose rate check on the polled `selfdriveState` is controlsd's own loop rate and fails below 80 Hz; the loop ran at a median 78 Hz. The flag matched that check on 99.7% of free-cruise loops. `selfdriveState` now has to be alive and valid; the other four inputs keep the full check.
+- The grade-only allowance held the brake back but zeroed the PCM target, which released the throttle at once (23 s on these routes). The target is now left to the law, so the gas ceiling stays the planner request's. This replaces "withheld friction means coast, never replacement throttle" in the evening revision below.
+- 63 of 74 brake episodes began below 8 counts and 34 never exceeded 7. A first command below 8 counts is now held back for any request above −0.30 m/s², with or without a lead, at 10 m/s and above. This replaces "withheld only within that transition" in the evening revision below.
+- Lift-off ramped from the +10 km/h drive lead, where the PCM ignores the target: a median 2.8 s before it reached the PCM's acceleration-mode line. The ramp now starts 2 km/h above the estimated PCM speed. The return to drive is no longer ramped.
+- The near-set band was ±1.5 km/h around an estimate that reads high; holding its set the PCM read +0.5 to +3.0 km/h. The band is now −1.5 to +3.0 km/h.
+
+Command-level replay on routes 35 and 36: brake episodes 74 to 30, brake command above zero 15.7% to 6.0% of the time, zero PCM target 266 s to 95 s. Not established: the car's response, and anything with the ECON button off beyond these two routes. With ECON off the PCM answered a falling target with about a tenth of the throttle change measured with ECON on (0.27 against 2.6 counts per 0.1 s at 0.2 km/h per 0.1 s), so lift-off sheds little there. No firmware-in-the-loop run.
+
 ## Evening revision: fewer lift-off switches and a downhill coast window
 
 The sections below this revision describe the **first** pedal-like law. Its road baseline is parent `bd24c4fe45`, opendbc `b81bc997f`, routes 33/34, physical ECON on. The evening report counted 218 switches into lift-off in 25 minutes and 23 grade-only brake episodes. These are observations on the *previous* law, not results for this revision.

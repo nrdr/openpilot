@@ -152,9 +152,12 @@ class ControlsExt(ModelStateBase):
       sm.all_checks(['longitudinalPlan']),
     )
     if CC_SP.civicPcmEnabled:
+      # all_checks adds a rate check. For selfdriveState, the service this loop polls, that is the loop's
+      # own rate: it failed below 80 Hz and withheld free cruise most of the time.
       (CC_SP.civicPcmCoastEligible, CC_SP.civicPcmCruiseSpeed) = pcm_coast_eligible(
         sm['longitudinalPlan'], sm['radarState'], sm['carState'].vCruise,
-        sm.all_checks(['longitudinalPlan', 'radarState', 'carState', 'driverMonitoringState', 'selfdriveState']),
+        sm.all_checks(['longitudinalPlan', 'radarState', 'carState', 'driverMonitoringState'])
+        and sm.all_alive(['selfdriveState']) and sm.all_valid(['selfdriveState']),
         bool(sm['driverMonitoringState'].noResponseForceDecel or str(sm['selfdriveState'].state) == "softDisabling"),
       )
 

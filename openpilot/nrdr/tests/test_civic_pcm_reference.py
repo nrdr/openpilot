@@ -107,10 +107,20 @@ def test_controlsd_handoff_uses_subscribed_inputs_not_its_own_output():
 
   class SM(dict):
     logMonoTime = {'longitudinalPlan': 10_000_000_000}
+    alive = valid = True
 
     def all_checks(self, names):
+      # The rate check on the service controlsd polls follows controlsd's own loop rate.
       assert set(names) <= self.keys()
-      return True
+      return 'selfdriveState' not in names
+
+    def all_alive(self, names):
+      assert set(names) <= self.keys()
+      return self.alive
+
+    def all_valid(self, names):
+      assert set(names) <= self.keys()
+      return self.valid
 
   sm = SM(longitudinalPlan=plan, radarState=radar, carState=state,
           driverMonitoringState=SimpleNamespace(noResponseForceDecel=False),
@@ -118,5 +128,9 @@ def test_controlsd_handoff_uses_subscribed_inputs_not_its_own_output():
           selfdriveStateSP=custom.SelfdriveStateSP.new_message())
   out = namespace['state_control_ext'](host, sm)
   assert out.civicPcmCoastEligible and out.civicPcmCruiseSpeed == 20.
+  for check in ('alive', 'valid'):
+    setattr(sm, check, False)
+    assert not namespace['state_control_ext'](host, sm).civicPcmCoastEligible
+    setattr(sm, check, True)
   sm['selfdriveState'].state = 'softDisabling'
   assert not namespace['state_control_ext'](host, sm).civicPcmCoastEligible
