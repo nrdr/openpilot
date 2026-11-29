@@ -1,5 +1,5 @@
-"""Clarity angle mode on the openpilot side: the 39990+TRW+A020 ID resolves like 39990-TRW,A020, and an angle-mode
-Clarity is never handed to the PTM torque controllers (it steers through LatControlAngle)."""
+"""Angle mode (EPS build 0x15) on the openpilot side: the 39990+TRW+A020 ID resolves like 39990-TRW,A020, an angle-mode
+Car is never handed to the PTM torque controllers (it steers through LatControlAngle), and every fleet angle image is on offer."""
 from types import SimpleNamespace
 import pytest
 
@@ -23,7 +23,7 @@ def test_ptm2_id_normalizes_and_gets_the_same_vgr_profile():
 def test_angle_mode_is_excluded_from_the_ptm_controller():
   cp = _cp(b"39990-TRW,A020\x00\x00")
   torque = SimpleNamespace(flags=int(HondaFlagsSP.EPS_MODIFIED))
-  angle = SimpleNamespace(flags=int(HondaFlagsSP.EPS_MODIFIED | HondaFlagsSP.CLARITY_ANGLE_MODE))
+  angle = SimpleNamespace(flags=int(HondaFlagsSP.EPS_MODIFIED | HondaFlagsSP.MEPS_ANGLE_MODE))
   assert firmware_controller_profile(cp, torque) is not None
   assert firmware_controller_profile(cp, angle) is None
 
@@ -35,7 +35,8 @@ def test_angle_mode_is_excluded_from_the_ptm_controller():
 ])
 def test_detected_config_selects_exact_rack_on_first_start(tmp_path, monkeypatch, saved, firmware, expected):
   from opendbc.car.structs import car
-  from opendbc.sunnypilot.car.honda.clarity_eps import apply_angle_mode, EpsCalStatus
+  from opendbc.sunnypilot.car.honda.meps_angle_mode import apply_angle_mode
+  from opendbc.sunnypilot.car.honda.meps_cal_status import EpsCalStatus
   from openpilot.cereal import custom
   from openpilot.nrdr.tests.test_opendbc_boundary import FakeParams
   from openpilot.sunnypilot.selfdrive.car import opendbc_config as boundary
@@ -44,14 +45,14 @@ def test_detected_config_selects_exact_rack_on_first_start(tmp_path, monkeypatch
   builder = boundary.build_sunnypilot_car_config
   monkeypatch.setattr(boundary, "build_sunnypilot_car_config", lambda p: builder(p, start_worker=False, metadata_path=tmp_path / "meta"))
   # Keep the capability flags identical: punctuation alone or a stale flag must not cause a match.
-  sp = custom.CarParamsSP.new_message(flags=int(HondaFlagsSP.EPS_MODIFIED | HondaFlagsSP.EPS_ANGLE_PTM))
+  sp = custom.CarParamsSP.new_message(flags=int(HondaFlagsSP.EPS_ANGLE_PTM))
   cp = car.CarParams.new_message(brand="honda", carFingerprint="HONDA_CLARITY", carFw=[{"ecu": "eps", "fwVersion": fw} for fw in firmware])
   config = boundary.configure_detected_car_defaults(cp, sp, boundary.build_sunnypilot_car_config(params), params)
   try:
-    assert config.honda.clarity_angle_mode is expected
-    apply_angle_mode(cp, sp, config.honda.clarity_angle_mode)
+    assert config.honda.meps_angle_mode is expected
+    apply_angle_mode(cp, sp, config.honda.meps_angle_mode)
     assert (cp.steerControlType == "angle") is expected
-    assert not EpsCalStatus(cp, sp).angle_ready  # Selection alone never authorizes output.
+    assert not EpsCalStatus(sp).angle_ready  # Selection alone never authorizes output.
     assert params.get("NrdrLateralController") == saved
   finally:
     config.honda.provider.close()
@@ -62,24 +63,55 @@ def test_angle_mode_uses_lagd_not_the_ptm_delay_schedule():
   # none, so both use lagd's learned delay (get_lat_delay with delay_schedule=None)
   cp = _cp(b"39990-TRW,A020\x00\x00")
   torque = SimpleNamespace(flags=int(HondaFlagsSP.EPS_MODIFIED))
-  angle = SimpleNamespace(flags=int(HondaFlagsSP.EPS_MODIFIED | HondaFlagsSP.CLARITY_ANGLE_MODE))
+  angle = SimpleNamespace(flags=int(HondaFlagsSP.EPS_MODIFIED | HondaFlagsSP.MEPS_ANGLE_MODE))
   assert prediction_delay_schedule(firmware_controller_profile(cp, torque)) is not None
   assert prediction_delay_schedule(firmware_controller_profile(cp, angle)) is None
 
 
 def test_angle_picker_checks_firmware_independently_of_the_last_drive():
   cp = _cp(b"39990+TRW+A020\x00\x00")
-  flags = HondaFlagsSP.EPS_MODIFIED | HondaFlagsSP.EPS_ANGLE_PTM
-  for mode in (0, HondaFlagsSP.CLARITY_ANGLE_MODE):
-    sp = SimpleNamespace(flags=int(flags | mode))
+  # an angle image never sets EPS_MODIFIED (the torque PTM images' flag), so it is offered the angle controller and no PTM one
+  for mode in (0, HondaFlagsSP.MEPS_ANGLE_MODE):
+    sp = SimpleNamespace(flags=int(HondaFlagsSP.EPS_ANGLE_PTM | mode))
     assert angle_controller_available(cp, sp)
-    assert firmware_controller_profile(cp, sp, for_picker=True) is not None
-    assert (firmware_controller_profile(cp, sp) is None) == bool(mode)
+    assert firmware_controller_profile(cp, sp, for_picker=True) is None
+    assert firmware_controller_profile(cp, sp) is None
   assert not angle_controller_available(cp, None)
   assert not angle_controller_available(cp, SimpleNamespace(flags=int(HondaFlagsSP.EPS_MODIFIED)))
   assert not angle_controller_available(_cp(b"39990-TRW,A020"), sp)
-  cp.carFingerprint = "HONDA_CIVIC"
+  cp.carFingerprint = "HONDA_ACCORD"                      # no angle profile: never on offer, whatever the image says
   assert not angle_controller_available(cp, sp)
+
+
+def _fleet_cp(car_name, fw):
+  return SimpleNamespace(brand="honda", carFingerprint=car_name, steerRatio=16.5, carFw=[SimpleNamespace(ecu="eps", fwVersion=fw)],
+                         lateralTuning=SimpleNamespace(which=lambda: "pid"))
+
+
+def _angle_images():
+  from opendbc.sunnypilot.car.honda.fingerprints_ext import ANGLE_EPS_FW
+  for car_name, versions in ANGLE_EPS_FW.items():
+    for fw in versions:
+      yield str(car_name), fw
+
+
+@pytest.mark.parametrize("car_name,fw", list(_angle_images()))
+def test_every_fleet_angle_image_is_on_offer_and_never_a_ptm_torque_controller(car_name, fw):
+  cp = _fleet_cp(car_name, fw)
+  sp = SimpleNamespace(flags=int(HondaFlagsSP.EPS_ANGLE_PTM))
+  assert angle_controller_available(cp, sp)
+  assert firmware_controller_profile(cp, sp, for_picker=True) is None
+  # the same car on a torque PTM image of its own (',') is never offered the angle controller
+  assert not angle_controller_available(_fleet_cp(car_name, fw.replace(b"+", b",")), SimpleNamespace(flags=int(HondaFlagsSP.EPS_MODIFIED)))
+  # two different EPS images, or none, are not a single angle image
+  both = SimpleNamespace(**{**cp.__dict__, "carFw": [cp.carFw[0], SimpleNamespace(ecu="eps", fwVersion=b"39990-XXX-A000")]})
+  assert not angle_controller_available(both, sp)
+  assert not angle_controller_available(SimpleNamespace(**{**cp.__dict__, "carFw": []}), sp)
+
+
+def test_rdx_mmr_identifies_by_camera_but_its_angle_image_is_on_offer():
+  cp = _fleet_cp("ACURA_RDX_3G_MMR", b"39990+TJB+A220\x00\x00")
+  assert angle_controller_available(cp, SimpleNamespace(flags=int(HondaFlagsSP.EPS_ANGLE_PTM)))
 
 
 def test_only_angle_knobs_unlock_and_saved_torque_tune_survives_switches():

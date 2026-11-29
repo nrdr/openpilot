@@ -51,7 +51,6 @@ HONDA_TUNING_WRITE_KEYS = frozenset((
   "HondaOverrideFadeDownSecs",
   "HondaOverrideFadeUpSecs",
   "HondaOverrideTorqueScale",
-  "HondaClarityAngleCap3",
   "HondaEpsAngleRateLimit",
   "HondaTorqueLowPassFilter",
   "HondaLpfTauLowSpeed",

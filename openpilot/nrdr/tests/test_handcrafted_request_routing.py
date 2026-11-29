@@ -210,7 +210,7 @@ class TestHandcraftedRequestRouting(unittest.TestCase):
   def test_angle_knobs_follow_detected_firmware_even_with_saved_torque_preference(self):
     cap = {"nrdr_honda_tuning_available": True, "nrdr_angle_controller_available": True}
     self.namespace["_vehicle_tuning_capabilities"].return_value = cap
-    for key, raw in (("HondaClarityAngleCap3", b"1"), ("HondaEpsAngleRateLimit", b"60")):
+    for key, raw in (("HondaEpsAngleRateLimit", b"60"),):
       for selection, hardware in ((0, True), (2, True), (3, False), (3, True)):
         cap["nrdr_angle_controller_available"] = hardware
         self.params.get.side_effect = lambda k, selection=selection, **_: selection if k == "NrdrLateralController" else 0
@@ -222,7 +222,7 @@ class TestHandcraftedRequestRouting(unittest.TestCase):
           with self.assertRaises(ValueError):
             self.save_params({key: self._encode(raw)})
           self.generic_write.assert_not_called()
-    for key, raw in (("HondaClarityAngleMode", b"1"), ("HondaEpsAngleRateLimit", b"301"), ("HondaClarityAngleCap3", b"maybe")):
+    for key, raw in (("HondaClarityAngleMode", b"1"), ("HondaEpsAngleRateLimit", b"301"), ("HondaClarityAngleCap3", b"1")):   # the 3.0 m/s^2 request is retired
       with self.assertRaises(ValueError):
         self.save_params({key: self._encode(raw)})
 

@@ -37,6 +37,7 @@ YAW_FIXED_KEYS = PIF_KEYS | frozenset((
 ))
 RETIRED_TUNING_KEYS = frozenset((
   "HondaClarityAngleMode",
+  "HondaClarityAngleCap3",   # EPS build 0x15 has one 3.6 m/s^2 profile: no 3.0 m/s^2 clamp mode to request
   "NrdrPtmTimingRestoration",
   "NrdrMvlPcmDeadzone",
   "NrdrSteerRatioHybrid", "NrdrSteerRatioSourceB", "NrdrSteerRatioBlendStart",
@@ -52,7 +53,7 @@ RETIRED_TUNING_KEYS = frozenset((
   "NrdrLaneChangeTorqueFactor", "NrdrLaneChangeFrictionPercent",
 ))
 
-ANGLE_TUNING_KEYS = frozenset(("HondaClarityAngleCap3", "HondaEpsAngleRateLimit"))
+ANGLE_TUNING_KEYS = frozenset(("HondaEpsAngleRateLimit",))
 ANGLE_LOCKED_KEYS = YAW_FIXED_KEYS | frozenset((
   "NrdrOptimizedLaneChanges", "NrdrSteerRatioMode", "NrdrSteerRatioModelBlend",
   "NrdrDriverOverrideThreshold", "NrdrOverrideThresholdCenterBoost", "HondaDriverAssistDuringOverride",

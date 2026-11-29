@@ -114,7 +114,6 @@ class TestOpendbcBoundary(unittest.TestCase):
       OpendbcParamKey.NRDR_HONDA_FULL_BRAKE_AUTHORITY,
       OpendbcParamKey.NRDR_LATERAL_CONTROLLER,
       OpendbcParamKey.NRDR_HONDA_WIND_BRAKE,
-      OpendbcParamKey.HONDA_CLARITY_ANGLE_CAP3,
       OpendbcParamKey.HONDA_EPS_ANGLE_RATE_LIMIT,
     })
     self.assertIs(OpendbcParamKey, NrdrHondaParamKey)
@@ -159,7 +158,7 @@ class TestOpendbcBoundary(unittest.TestCase):
     for selected in (None, 0, 1, 2, "bad", 3, "3", b"3"):
       params = FakeParams({"HondaClarityAngleMode": True, "NrdrLateralController": selected})
       config = build_sunnypilot_car_config(params, start_worker=False, metadata_path=self.tmp_path / "meta.json")
-      self.assertEqual(config.honda.clarity_angle_mode, selected in (3, "3", b"3"))
+      self.assertEqual(config.honda.meps_angle_mode, selected in (3, "3", b"3"))
       self.assertEqual(params.writes, [])
 
   def test_longitudinal_controller_selection_uses_existing_startup_boundary(self):

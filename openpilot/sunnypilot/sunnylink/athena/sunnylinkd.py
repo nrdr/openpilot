@@ -347,10 +347,9 @@ def saveParams(params_to_update: dict[str, str], compression: bool = False) -> N
   if "NrdrLateralController" in params_to_update and (angle_keys or ANGLE_LOCKED_KEYS.intersection(params_to_update)):
     raise ValueError("Save Controller Type before editing its tuning.")
   for key in angle_keys:
-    valid = (_remote_bool_value(params_to_update[key], compression) if key == "HondaClarityAngleCap3" else
-             _remote_int_value(params_to_update[key], compression, tuple(range(0, 301, 10))))
+    valid = _remote_int_value(params_to_update[key], compression, tuple(range(0, 301, 10)))
     if valid is None or not angle_required or not tuning_write_allowed(params, key, angle_required=angle_required):
-      raise ValueError("Angle tuning requires Angle Controller on a supported Clarity and a valid setting.")
+      raise ValueError("Angle tuning requires Angle Controller on a supported car and a valid setting.")
 
   def available_long_controllers(caps):
     if caps.get("nrdr_honda_mvl_selection_available") is not True:

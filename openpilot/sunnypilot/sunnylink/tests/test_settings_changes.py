@@ -403,8 +403,8 @@ class TestControllerCleanup(OpenpilotTestCase):
   def test_controller_stiction_and_optimized_lane_changes_lead_dungeon(self, schema):
     section = _find_section(schema, "steering", "nrdr")
     panel = next(p for p in section["sub_panels"] if p["id"] == "nrdr_pidf_ground")
-    assert [item["key"] for item in panel["items"][:6]] == [
-      "NrdrLateralController", "HondaClarityAngleCap3", "HondaEpsAngleRateLimit", "NrdrOptimizedLaneChanges", "NrdrLatStiction", "NrdrDeviceYawCorrection",
+    assert [item["key"] for item in panel["items"][:5]] == [
+      "NrdrLateralController", "HondaEpsAngleRateLimit", "NrdrOptimizedLaneChanges", "NrdrLatStiction", "NrdrDeviceYawCorrection",
     ]
     controller = panel["items"][0]
     assert [(o["value"], o["label"]) for o in controller["options"]] == [
