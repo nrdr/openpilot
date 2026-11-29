@@ -9,6 +9,14 @@ files and vehicle-specific flashing scripts were not promoted to current images.
 The table records 30 unique current artifacts, including unchanged local copies.
 Full hashes for all retained assets are in [SHA256SUMS](SHA256SUMS).
 
+### Civic TEG-A010 additions — November 29, 2026
+
+The owner supplied two files separately from Drive: `STOCK-39990-TEG-A010-PlusID.rwd`
+and `39990+TEG+A010-Angle-ATM-20261129-15.rwd`. Both are retained byte-for-byte and
+passed the offline RWD container and firmware checksum checks. Neither was
+added to the guided menu. The PlusID filename is not evidence of a verified
+stock recovery path; vehicle compatibility and rollback were not tested here.
+
 ### Clarity AnglePTM replacement — November 21, 2026 (build 0B)
 
 The owner supplied `39990+TRW+A020-AnglePTM-20261121-0B.rwd` separately

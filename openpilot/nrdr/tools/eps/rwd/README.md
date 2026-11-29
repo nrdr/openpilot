@@ -9,7 +9,9 @@ authority to replace a Drive image with a different tune.
 The November 15, 2026 audit checked all 17 vehicle folders and their PTM/stock
 categories. [SOURCES.md](SOURCES.md) records the 30 downloaded current PTM/stock
 artifacts, exact source links, and remaining discrepancies. [SHA256SUMS](SHA256SUMS)
-pins those 53 artifacts and the separately owner-supplied Clarity AnglePTM build 0B.
+pins those 53 artifacts, the owner-supplied Clarity AnglePTM build 0B, and two
+owner-supplied Civic TEG-A010 files (Stock PlusID and Angle-ATM build 15).
+The two Civic additions are stored in the library only, not in the guided menu.
 
 ## Guided catalog
 

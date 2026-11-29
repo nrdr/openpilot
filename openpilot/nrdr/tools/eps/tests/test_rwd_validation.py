@@ -40,6 +40,8 @@ EXPECTED_ASSETS = {
   "39990-TBA-C120/Legacy and Stock/stock-39990-TBA-C120.rwd": "273726b6bbcfc83b49a07be3a75bcffcaa9f87e8692277a918a9d8a89c18cd38",
   "39990-TBA-C120/Proper Torque Mod/39990-TBA,C120-PTM.rwd": "15e63414b3137a9c6906305bbfe90c207b48083f2b173207a8084ff7312002e3",
   "39990-TEG-A010/Legacy and Stock/39990-TEG-A010-linear-max.rwd": "4ebf643a99eda27c68ec162c639627a43aa07c3ce5924a9fd8910c13d2022040",
+  "39990-TEG-A010/Legacy and Stock/STOCK-39990-TEG-A010-PlusID.rwd": "25a756265b77d53ba61a83eaa3dff6c5c8bb9bc7051f54a9779212208ed43710",
+  "39990-TEG-A010/Proper Torque Mod/39990+TEG+A010-Angle-ATM-20261129-15.rwd": "6228896b99f61b3a2bea9ee97ffc04b26c0fecebdb2d49b9b8dd88e65b0f68b3",
   "39990-TEG-A010/Proper Torque Mod/39990-TEG,A010-PTM.rwd": "80fbd0e023453553719dc7363923a5d036d05f025f705809b4f0603e664cf8b2",
   "39990-TG7-A040 (2016 Honda Pilot)/Legacy and Stock/39990-TG7-A040-STOCK.rwd": "64ac87f422f3f15879eaffdcd1b9387f0c7820a42141c0b2e2baebf939c82bbb",
   "39990-TG7-A060 (2019 Honda Pilot)/Legacy and Stock/39990-TG7-A060-STOCK.bin": "d28c27b573ef610a479875107002ac7d9a84689ba5f3660686d0aecf1afb7555",
@@ -211,7 +213,7 @@ class TestCuratedRwdLibrary(unittest.TestCase):
       return check_rwd.check(path)
 
   def test_exact_drive_audited_asset_paths_hashes_and_manifest(self):
-    self.assertEqual(len(EXPECTED_ASSETS), 54)
+    self.assertEqual(len(EXPECTED_ASSETS), 56)
     manifest = {}
     for line in SHA256_MANIFEST.read_text().splitlines():
       if not line.strip():
@@ -229,7 +231,7 @@ class TestCuratedRwdLibrary(unittest.TestCase):
     self.assertEqual(actual, EXPECTED_ASSETS)
 
   def test_all_rwd_containers_have_valid_outer_checksums(self):
-    self.assertEqual(len(OUTER_CHECKSUM_IMAGES), 51)
+    self.assertEqual(len(OUTER_CHECKSUM_IMAGES), 53)
     for name in OUTER_CHECKSUM_IMAGES:
       with self.subTest(name=name):
         raw = (RWD_DIR / name).read_bytes()
@@ -237,7 +239,7 @@ class TestCuratedRwdLibrary(unittest.TestCase):
         self.assertEqual(struct.unpack("<I", raw[-4:])[0], sum(raw[:-4]) & 0xffffffff)
 
   def test_all_x5a_containers_pass_full_offline_validation(self):
-    self.assertEqual(len(X5A_CONTAINERS), 44)
+    self.assertEqual(len(X5A_CONTAINERS), 46)
     for name in X5A_CONTAINERS:
       with self.subTest(name=name):
         self.assertTrue(self.check_quietly(RWD_DIR / name))
