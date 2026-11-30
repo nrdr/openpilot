@@ -200,6 +200,10 @@ class Car:
     self.params.put("CarParamsSPCache", cp_sp_bytes)
     self.params.put("CarParamsSPPersistent", cp_sp_bytes)
 
+    # angle-mode EPS (Honda build 0x15): names the interlock fault in the steering alert (selfdrived reads it)
+    from opendbc.sunnypilot.car.honda.meps_angle_mode import angle_mode
+    from opendbc.sunnypilot.car.honda.meps_fault_text import FaultTextPublisher
+    self.honda_eps_fault_text = FaultTextPublisher() if self.CP.brand == "honda" and angle_mode(self.CP_SP) else None
     self.v_cruise_helper = VCruiseHelper(self.CP, self.CP_SP)
 
     self.is_metric = self.params.get_bool("IsMetric")
@@ -220,6 +224,8 @@ class Car:
     # Update carState from CAN
     CS, CS_SP = self.CI.update(can_list)
     CS_SP = convert_to_capnp(CS_SP)
+    if self.honda_eps_fault_text is not None:
+      self.honda_eps_fault_text.update(self.CI.CS.eps_cal_status)
     if can_list:
       publish_stock_cmbs_status(self.CI, CS_SP, can_list[-1][0])
 

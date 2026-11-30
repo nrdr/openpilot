@@ -102,7 +102,7 @@ class CarTuneReporter:
     return reconstructed if reconstructed.lateralTuning.which() == "pid" else CP
 
   def _controller_name(self, CP) -> str:
-    if str(CP.carFingerprint) == "HONDA_CLARITY" and getattr(CP, "steerControlType", "") == "angle":
+    if getattr(CP, "brand", "honda") == "honda" and getattr(CP, "steerControlType", "") == "angle":
       return "Angle Controller"
     return "PIF Control" if str(CP.carFingerprint) == "HONDA_CLARITY" else CP.lateralTuning.which().upper()
 

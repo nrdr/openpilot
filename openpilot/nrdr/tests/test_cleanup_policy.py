@@ -213,7 +213,7 @@ def test_native_ptm_choices_hide_yaw_correction_and_keep_fixed_tuning_locked(con
          "ui_state": NS(params=MemoryParams(NrdrLateralController=controller), CP=object(), CP_SP=object(), is_offroad=lambda: True),
          "firmware_controller_profile": lambda *_: None, "supports_interpolated_torque_pif": lambda *_: True,
          "angle_controller_available": lambda *_: detected,
-         "tuning_write_allowed": tuning_write_allowed, "ANGLE_TUNING_KEYS": {"HondaClarityAngleCap3", "HondaEpsAngleRateLimit"}}
+         "tuning_write_allowed": tuning_write_allowed, "ANGLE_TUNING_KEYS": {"HondaEpsAngleRateLimit"}}
   picker = _definitions("openpilot/nrdr/ui/settings/pidf_ground.py", env)["PidfGroundLayout"]
   layout = picker.__new__(picker)
   layout._controller = Mock()

@@ -9,6 +9,14 @@ files and vehicle-specific flashing scripts were not promoted to current images.
 The table records 30 unique current artifacts, including unchanged local copies.
 Full hashes for all retained assets are in [SHA256SUMS](SHA256SUMS).
 
+### Clarity TRW-A020 additions — November 29, 2026
+
+The owner supplied `39990+TRW+A020-Angle-ATM-20261129-15.rwd` and
+`STOCK-39990-TRW-A020-PlusID.rwd` separately from Drive. Both pass the
+offline RWD container and firmware checks. The PlusID package includes the
+plus-delimited target in its header and carries the same firmware block as the
+archived Clarity stock RWD. This is not a hardware recovery test.
+
 ### Civic TEG-A010 additions — November 29, 2026
 
 The owner supplied two files separately from Drive: `STOCK-39990-TEG-A010-PlusID.rwd`
@@ -20,7 +28,7 @@ stock recovery path; vehicle compatibility and rollback were not tested here.
 ### Clarity AnglePTM replacement — November 21, 2026 (build 0B)
 
 The owner supplied `39990+TRW+A020-AnglePTM-20261121-0B.rwd` separately
-from Drive. It replaces build 0A in the angle slot only. The unmodified RWD's
+from Drive. It replaced build 0A in the angle slot at the time. As of November 29 it is archived, not a guided choice. The unmodified RWD's
 SHA-256 is `8f50b2e280e00063450cba4fbc134c18bd13b178e01c01ce73f72ff0c945704e`;
 the decoded binary's prefix is `4ecc4b81` (unpackaged leading region padded with
 `0xff`, not ECU readback data). Build 0B is 0A's angle loop, gains and limits with

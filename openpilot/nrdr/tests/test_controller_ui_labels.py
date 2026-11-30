@@ -215,19 +215,19 @@ class TestControllerUiLabels(unittest.TestCase):
     key = "NrdrDeviceYawCorrection"
     native = _native_class("pidf_ground.py", "PidfGroundLayout")(lambda: None, lambda: None)
     panel = _panel(self.schema, "steering", "nrdr_pidf_ground")
-    self.assertEqual([item["key"] for item in panel["items"][:6]],
-                     ["NrdrLateralController", "HondaClarityAngleCap3", "HondaEpsAngleRateLimit", "NrdrOptimizedLaneChanges", "NrdrLatStiction", key])
+    self.assertEqual([item["key"] for item in panel["items"][:5]],
+                     ["NrdrLateralController", "HondaEpsAngleRateLimit", "NrdrOptimizedLaneChanges", "NrdrLatStiction", key])
     override = _panel(self.schema, "steering", "nrdr_override")
     self.assertFalse({"HondaClarityAngleMode", "HondaClarityAngleCap3", "HondaEpsAngleRateLimit"}
                      .intersection(item["key"] for item in override["items"]))
-    for row in panel["items"][1:3]:
+    for row in panel["items"][1:2]:
       self.assertFalse(row.get("visibility"))
       self.assertIn({"type": "param", "key": "NrdrLateralController", "equals": 3}, row["enablement"])
       self.assertIn({"type": "capability", "field": "nrdr_angle_controller_available", "equals": True}, row["enablement"])
     self.assertIs(native._scroller[0], native._controller)
-    for i, key_ in enumerate(("HondaClarityAngleCap3", "HondaEpsAngleRateLimit", "NrdrOptimizedLaneChanges"), start=1):
+    for i, key_ in enumerate(("HondaEpsAngleRateLimit", "NrdrOptimizedLaneChanges"), start=1):
       self.assertIs(native._scroller[i], native._tuning_items[key_])
-    local, web = native._tuning_items[key], panel["items"][5]
+    local, web = native._tuning_items[key], panel["items"][4]
     self.assertEqual(local["title"], "Use Device Yaw Correction")
     self.assertEqual(web["title"], local["title"])
     self.assertEqual(web["description"], local["description"])

@@ -65,6 +65,8 @@ EXPECTED_ASSETS = {
   "39990-TLA-A220 (2021 Honda CR-V)/Legacy and Stock/39990-TLA-A220-stock.rwd": "70d38d2e72a82da472786a9f429d5469740db57a49b66831bf2dee9a485d6517",
   "39990-TLA-A220 (2021 Honda CR-V)/Proper Torque Mod/39990-TLA,A220-PTM-20261016b.rwd": "2c99299725fa34ad65a7f5d25a7f32659f5fb97d173fd2789e2428aea8959227",
   "39990-TRW-A020 (Honda Clarity)/Legacy and Stock/39990-TRW-A020 (stock).rwd": "d08a7f5c18ea6af9aaa1b366828fef226bb4ce192dc89a3d79d9c2661e1a7673",
+  "39990-TRW-A020 (Honda Clarity)/Legacy and Stock/STOCK-39990-TRW-A020-PlusID.rwd": "248ea7427f89d53eac0390ba317cf4c904f881e2af4a978478d77fc0752a8acf",
+  "39990-TRW-A020 (Honda Clarity)/Proper Torque Mod/39990+TRW+A020-Angle-ATM-20261129-15.rwd": "c2a21974cdaa81b776dc8f3f0c8c17115436051d6080889b0f476699904eac57",
   "39990-TRW-A020 (Honda Clarity)/Proper Torque Mod/39990+TRW+A020-AnglePTM-20261121-0B.rwd": "8f50b2e280e00063450cba4fbc134c18bd13b178e01c01ce73f72ff0c945704e",
   "39990-TRW-A020 (Honda Clarity)/Proper Torque Mod/ClarityMax-PTM-Latest-092826.rwd": "9e2e98857a6734f4631205cb9550bf7cb61720da566a4c117b9187a8ddf25d61",
   "39990-TRW-A020 (Honda Clarity)/Proper Torque Mod/ClarityMax-PTM.rwd": "d4fe903bcf347495f4321be65a3c650c8c931f1650c3bef6443721da0dd80f7d",
@@ -104,7 +106,6 @@ GUIDED_IMAGES = {
   "39990-TLA-A220 (2021 Honda CR-V)/Legacy and Stock/39990-TLA-A220-stock.rwd",
   "39990-TLA-A220 (2021 Honda CR-V)/Proper Torque Mod/39990-TLA,A220-PTM-20261016b.rwd",
   "39990-TRW-A020 (Honda Clarity)/Legacy and Stock/39990-TRW-A020 (stock).rwd",
-  "39990-TRW-A020 (Honda Clarity)/Proper Torque Mod/39990+TRW+A020-AnglePTM-20261121-0B.rwd",
   "39990-TRW-A020 (Honda Clarity)/Proper Torque Mod/ClarityMax-PTM-Latest-092826.rwd",
   "39990-TXM-A040 (2019-2022 Honda Insight)/Legacy and Stock/TXM-A040-STOCK.rwd",
   "39990-TXM-A040 (2019-2022 Honda Insight)/Proper Torque Mod/39990-TXM,A040-PTM.rwd",
@@ -213,7 +214,7 @@ class TestCuratedRwdLibrary(unittest.TestCase):
       return check_rwd.check(path)
 
   def test_exact_drive_audited_asset_paths_hashes_and_manifest(self):
-    self.assertEqual(len(EXPECTED_ASSETS), 56)
+    self.assertEqual(len(EXPECTED_ASSETS), 58)
     manifest = {}
     for line in SHA256_MANIFEST.read_text().splitlines():
       if not line.strip():
@@ -230,8 +231,16 @@ class TestCuratedRwdLibrary(unittest.TestCase):
     }
     self.assertEqual(actual, EXPECTED_ASSETS)
 
+  def test_november_29_clarity_plusid_preserves_stock_payload(self):
+    directory = RWD_DIR / "39990-TRW-A020 (Honda Clarity)" / "Legacy and Stock"
+    stock = x5a((directory / "39990-TRW-A020 (stock).rwd").read_bytes())
+    plus = x5a((directory / "STOCK-39990-TRW-A020-PlusID.rwd").read_bytes())
+    self.assertEqual((stock.firmware_blocks, stock.keys, stock.firmware_encrypted),
+                     (plus.firmware_blocks, plus.keys, plus.firmware_encrypted))
+    self.assertIn(b"39990+TRW+A020", [bytes(v.value).rstrip(b"\x00") for v in plus.file_headers[3].values])
+
   def test_all_rwd_containers_have_valid_outer_checksums(self):
-    self.assertEqual(len(OUTER_CHECKSUM_IMAGES), 53)
+    self.assertEqual(len(OUTER_CHECKSUM_IMAGES), 55)
     for name in OUTER_CHECKSUM_IMAGES:
       with self.subTest(name=name):
         raw = (RWD_DIR / name).read_bytes()
@@ -239,14 +248,14 @@ class TestCuratedRwdLibrary(unittest.TestCase):
         self.assertEqual(struct.unpack("<I", raw[-4:])[0], sum(raw[:-4]) & 0xffffffff)
 
   def test_all_x5a_containers_pass_full_offline_validation(self):
-    self.assertEqual(len(X5A_CONTAINERS), 46)
+    self.assertEqual(len(X5A_CONTAINERS), 48)
     for name in X5A_CONTAINERS:
       with self.subTest(name=name):
         self.assertTrue(self.check_quietly(RWD_DIR / name))
 
   def test_guided_menu_matches_current_drive_images(self):
-    self.assertEqual(len(GUIDED_IMAGES), 24)
-    self.assertEqual(sum("/Proper Torque Mod/" in name for name in GUIDED_IMAGES), 11)
+    self.assertEqual(len(GUIDED_IMAGES), 23)
+    self.assertEqual(sum("/Proper Torque Mod/" in name for name in GUIDED_IMAGES), 10)
     self.assertEqual(sum("stock" in Path(name).name.lower() for name in GUIDED_IMAGES), 13)
     self.assertEqual(set(flash.GUIDED_FLASH_FILES), GUIDED_IMAGES)
     self.assertEqual(
@@ -254,13 +263,12 @@ class TestCuratedRwdLibrary(unittest.TestCase):
       GUIDED_IMAGES,
     )
 
-  def test_angle_build_is_a_separate_clarity_choice_with_its_own_supported_ids(self):
+  def test_pre_v3_angle_build_is_not_a_guided_choice(self):
     rows = {flash.image_display_name(path): flash.rwd_supported_versions(path) for path in flash.find_images()}
-    angle = "39990-TRW-A020 (Honda Clarity)/Proper Torque Mod/39990+TRW+A020-AnglePTM-20261121-0B.rwd"
     stock = "39990-TRW-A020 (Honda Clarity)/Legacy and Stock/39990-TRW-A020 (stock).rwd"
     torque = "39990-TRW-A020 (Honda Clarity)/Proper Torque Mod/ClarityMax-PTM-Latest-092826.rwd"
-    for eps_id, expected in (("39990-TRW-A020", {stock, torque, angle}), ("39990-TRW,A020", {stock, torque, angle}),
-                             ("39990+TRW+A020", {angle})):
+    for eps_id, expected in (("39990-TRW-A020", {stock, torque}), ("39990-TRW,A020", {stock, torque}),
+                             ("39990+TRW+A020", set())):
       self.assertEqual({path for path, ids in rows.items() if flash.norm_fw(eps_id) in ids}, expected)
 
   def test_every_guided_image_passes_updater_checks_and_seed_lookup(self):

@@ -9,6 +9,8 @@ The corrected builds of the C120, TGG-A120, A030 and both CR-V images have provi
 """
 from dataclasses import dataclass
 
+from opendbc.sunnypilot.car.honda.fingerprints_ext import angle_eps_images
+from opendbc.sunnypilot.car.honda.meps_angle_mode import angle_build
 from opendbc.sunnypilot.car.honda.values_ext import HondaFlagsSP, PTM_EPS_REVISIONS
 
 from openpilot.nrdr.features.lateral.honda_vgr import get_honda_vgr_profile, normalize_honda_eps_firmware
@@ -94,19 +96,20 @@ def _firmware_family(CP) -> FirmwareControllerProfile | None:
 
 
 def angle_controller_available(CP, CP_SP) -> bool:
-  flags = getattr(CP_SP, "flags", 0)
-  required = HondaFlagsSP.EPS_MODIFIED | HondaFlagsSP.EPS_ANGLE_PTM
-  if getattr(CP, "brand", "") != "honda" or str(getattr(CP, "carFingerprint", "")) != "HONDA_CLARITY" or flags & required != required:
+  """Angle mode (EPS build 0x15, protocol v3) is on offer to the Clarity and to a fleet car with an angle profile, when its only EPS
+  image is one of that car's angle PTM images ('+' in both separator slots). A torque PTM image (',') keeps its torque controllers."""
+  if getattr(CP, "brand", "") != "honda" or CP_SP is None or not angle_build(CP, CP_SP):
     return False
   versions = {bytes(fw.fwVersion).rstrip(b"\0") for fw in getattr(CP, "carFw", ()) if fw.ecu == "eps"}
-  return versions == {b"39990+TRW+A020"}
+  known = {image.rstrip(b"\0") for image in angle_eps_images(CP.carFingerprint)}
+  return len(versions) == 1 and versions <= known
 
 
 def firmware_controller_profile(CP, CP_SP, *, for_picker: bool = False) -> FirmwareControllerProfile | None:
   profile = _firmware_family(CP)
   flags = getattr(CP_SP, "flags", 0)
-  # Clarity angle mode steers through LatControlAngle; the PTM torque controllers must not replace it
-  if profile is not None and flags & HondaFlagsSP.EPS_MODIFIED.value and (for_picker or not flags & HondaFlagsSP.CLARITY_ANGLE_MODE.value) and \
+  # angle mode steers through LatControlAngle; the PTM torque controllers must not replace it
+  if profile is not None and flags & HondaFlagsSP.EPS_MODIFIED.value and (for_picker or not flags & HondaFlagsSP.MEPS_ANGLE_MODE.value) and \
      get_honda_vgr_profile(CP) is not None and CP.lateralTuning.which() == "pid":
     return profile
   return None

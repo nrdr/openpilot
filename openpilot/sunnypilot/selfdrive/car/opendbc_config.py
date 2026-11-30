@@ -82,7 +82,7 @@ def build_sunnypilot_car_config(params, *, start_worker: bool = True,
       personal_pedal=nrdr_honda.personal_pedal,
       mvl_pcm_deadzone=nrdr_honda.mvl_pcm_deadzone,
       civic_pcm_speed_deadzone=nrdr_honda.civic_pcm_speed_deadzone,
-      clarity_angle_mode=nrdr_honda.clarity_angle_mode,
+      meps_angle_mode=nrdr_honda.meps_angle_mode,
     ),
     hyundai=HyundaiCarConfig(
       longitudinal_tuning=int(_float_value(
@@ -125,8 +125,8 @@ def configure_detected_car_defaults(CP, CP_SP, config, params):
     config.honda.provider.close()
     config = build_sunnypilot_car_config(params)
   detected_angle = angle_controller_available(CP, CP_SP)
-  if config.honda.clarity_angle_mode != detected_angle:
-    config = replace(config, honda=replace(config.honda, clarity_angle_mode=detected_angle))
+  if config.honda.meps_angle_mode != detected_angle:
+    config = replace(config, honda=replace(config.honda, meps_angle_mode=detected_angle))
   return config
 
 
