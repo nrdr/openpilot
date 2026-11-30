@@ -9,7 +9,8 @@ import time
 import pyray as rl
 
 from openpilot.cereal import custom
-from openpilot.nrdr.features.lateral.controller_selection import angle_controller_available, firmware_controller_profile, firmware_controller_selected
+from openpilot.nrdr.features.lateral.controller_selection import firmware_controller_profile, firmware_controller_selected
+from openpilot.nrdr.features.model_inputs import uses_angle_control
 from openpilot.nrdr.params.tuning_policy import tuning_write_allowed
 from openpilot.sunnypilot.models.helpers import ACTIVE_BUNDLE_KEYS, get_selected_bundle, resolve_bundle_by_ref
 from openpilot.common.constants import CV
@@ -103,7 +104,7 @@ class ModelsLayout(Widget):
 
     self.angle_lookahead_control = option_item_sp(
       tr("Steering Prediction Time"), "NrdrClarityAngleLookaheadMs", 0, 400,
-      tr("Total lateral model lookahead next drive. 5–400 ms replaces all timing offsets. Previous keeps your saved timing. "
+      tr("Total lateral model lookahead in angle control. Changes apply live and gradually. 5–400 ms replaces all timing offsets; 0 restores normal timing. "
          "Only used by local models with a timed action output. This is not measured steering lag."),
       value_change_step=5, label_callback=lambda ms: f"{ms} ms" if ms else tr("Previous"))
 
@@ -128,7 +129,7 @@ class ModelsLayout(Widget):
     desc = tr("Learns the car's steering response time as you drive. Off uses a fixed delay.")
     if lagd_toggle:
       desc += f"<br>{tr('Live Steer Delay:')} {ui_state.sm['lateralDelay'].lateralDelay:.3f} s"
-    elif angle_controller_available(ui_state.CP, ui_state.CP_SP):
+    elif uses_angle_control(ui_state.CP):
       desc += "<br>" + tr("Use Steering Prediction Time to set the complete lookahead on compatible models.")
     elif ui_state.CP is not None:
       sw = float(ui_state.params.get("LagdToggleDelay", return_default=True))
@@ -337,10 +338,10 @@ class ModelsLayout(Widget):
     scheduled = profile is not None and profile.prediction_schedule
     self.lagd_toggle.action_item.set_enabled(tuning_write_allowed(ui_state.params, "LagdToggle", firmware_prediction_schedule=scheduled))
     self.delay_control.action_item.set_enabled(tuning_write_allowed(ui_state.params, "LagdToggleDelay", firmware_prediction_schedule=scheduled))
-    angle = angle_controller_available(ui_state.CP, ui_state.CP_SP)
+    angle = uses_angle_control(ui_state.CP)
     self.delay_control.set_visible(not angle and not live_delay and advanced_controls)
     self.angle_lookahead_control.set_visible(angle and not live_delay and advanced_controls)
-    self.angle_lookahead_control.action_item.set_enabled(ui_state.is_offroad())
+    self.angle_lookahead_control.action_item.set_enabled(tuning_write_allowed(ui_state.params, "NrdrClarityAngleLookaheadMs"))
     new_step = int(round(100 / CV.MPH_TO_KPH)) if ui_state.is_metric else 100
     if self.lane_turn_value_control.action_item is not None and self.lane_turn_value_control.action_item.value_change_step != new_step:
       self.lane_turn_value_control.action_item.value_change_step = new_step

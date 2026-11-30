@@ -45,7 +45,7 @@ sections:
     step: 0.01
     visibility:
     - type: not
-      condition: {type: capability, field: nrdr_angle_controller_available, equals: true}
+      condition: {type: capability, field: steer_control_type, equals: angle}
     enablement:
     - type: not
       condition:
@@ -56,16 +56,15 @@ sections:
   - key: NrdrClarityAngleLookaheadMs
     widget: option
     title: Steering Prediction Time
-    description: "Clarity angle control: choose the total time ahead the model predicts steering. 0 keeps your previous timing."
-    details: "5–400 ms replaces the actuator estimate, software offset and frame allowances. With live learning off, applies next drive to local models with a timed action output (action_t). Other models and JetLink keep their timing. This is not measured steering lag."
+    description: "Angle control: choose how far ahead the model predicts steering. 0 uses the normal prediction time."
+    details: "With live learning off, changes apply gradually, even while steering is active. 5–400 ms replaces all timing offsets; 0 restores normal timing. Only local models with a timed action output use this. This is not measured steering lag."
     min: 0
     max: 400
     step: 5
     unit: ms
     visibility:
-    - {type: capability, field: nrdr_angle_controller_available, equals: true}
+    - {type: capability, field: steer_control_type, equals: angle}
     enablement:
-    - {type: offroad_only}
     - {type: param, key: LagdToggle, equals: false}
     - $ref: '#/macros/advanced_only'
 - id: camera

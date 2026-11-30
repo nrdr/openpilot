@@ -228,19 +228,22 @@ class TestHandcraftedRequestRouting(unittest.TestCase):
 
   def test_angle_lookahead_remote_write(self):
     key = "NrdrClarityAngleLookaheadMs"
-    cap = {"nrdr_honda_tuning_available": True, "nrdr_angle_controller_available": True}
+    cap = {"steer_control_type": "angle"}
     self.namespace["_vehicle_tuning_capabilities"].return_value = cap
     stored = {"IsOffroad": True, "LagdToggle": False}
     self.params.get.side_effect = stored.get
     self.params.get_bool.side_effect = lambda k: bool(stored.get(k))
-    for ms in (0, 5, 400):
-      self.save_params({key: self._encode(str(ms).encode(), True)}, True)
-      self.params.put.assert_any_call(key, ms, block=True)
-    for parked, angle, live, raw in [(False, True, False, b"5"), (True, False, False, b"5"), (True, True, True, b"5"),
+    for parked in (True, False):
+      stored.update(IsOffroad=parked)
+      for ms in (0, 5, 400):
+        self.params.put.reset_mock()
+        self.save_params({key: self._encode(str(ms).encode(), True)}, True)
+        self.params.put.assert_any_call(key, ms, block=True)
+    for parked, angle, live, raw in [(False, False, False, b"5"), (True, False, False, b"5"), (False, True, True, b"5"),
                                      (True, True, False, b"1"), (True, True, False, b"405")]:
       self.params.put.reset_mock()
       stored.update(IsOffroad=parked, LagdToggle=live)
-      cap["nrdr_angle_controller_available"] = angle
+      cap.update(steer_control_type="angle" if angle else "torque", nrdr_angle_controller_available=not angle)
       with self.assertRaises(ValueError):
         self.save_params({key: self._encode(raw)})
       self.params.put.assert_not_called()

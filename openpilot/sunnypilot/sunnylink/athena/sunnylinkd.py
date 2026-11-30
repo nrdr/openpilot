@@ -391,8 +391,8 @@ def saveParams(params_to_update: dict[str, str], compression: bool = False) -> N
   if "NrdrClarityAngleLookaheadMs" in params_to_update:
     key = "NrdrClarityAngleLookaheadMs"
     ms = _remote_int_value(params_to_update[key], compression, tuple(range(0, 401, 5)))
-    if ms is None or not angle_required or onroad or not tuning_write_allowed(params, key):
-      raise ValueError("Steering Prediction Time requires a parked angle PTM Clarity, live learning off, and 0–400 ms in 5 ms steps.")
+    if ms is None or capabilities.get("steer_control_type") != "angle" or not tuning_write_allowed(params, key):
+      raise ValueError("Steering Prediction Time requires angle control, live learning off, and 0–400 ms in 5 ms steps.")
     tuning_selections[key] = ms
   for key in mode_lock_keys.intersection(params_to_update) - {"HondaLiveLearningGas", "NrdrHondaWindBrake", "NrdrPcmSpeedDeadzone", *pcm_selections}:
     try:

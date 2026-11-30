@@ -11,7 +11,7 @@ ONROAD_WRITE_BLOCKLIST = frozenset((
   "NrdrStandstillGapExtra",
   "NrdrSuggestedSettings",
   "NrdrLateralController",
-  "NrdrLateralSpeedBound", "NrdrTurnDesireRefresh", "NrdrClarityAngleLookaheadMs",
+  "NrdrLateralSpeedBound", "NrdrTurnDesireRefresh",
   "NrdrDriverMonitoringReminderPercent",
   "NrdrPcmSpeedDeadzone",
 ))

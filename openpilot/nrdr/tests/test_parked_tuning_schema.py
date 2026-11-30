@@ -56,16 +56,17 @@ def items(schema):
   return {item["key"]: item for item in items_in(schema)}
 
 
-def test_angle_lookahead_replaces_offset_slider_and_requires_manual_offroad(items):
+def test_angle_lookahead_follows_controller_and_allows_manual_onroad(items):
   absolute, old = items["NrdrClarityAngleLookaheadMs"], items["LagdToggleDelay"]
   assert (absolute["min"], absolute["max"], absolute["step"], absolute["unit"]) == (0, 400, 5, "ms")
   for angle in (True, False):
-    values = {"nrdr_angle_controller_available": angle, "ShowAdvancedControls": True, "IsOffroad": True, "LagdToggle": False}
+    values = {"steer_control_type": "angle" if angle else "torque", "nrdr_angle_controller_available": not angle,
+              "ShowAdvancedControls": True, "IsOffroad": True, "LagdToggle": False}
     assert allowed(absolute, values, "visibility") == angle
     assert allowed(old, values, "visibility") != angle
     assert allowed(absolute, values)
     assert not allowed(absolute, {**values, "LagdToggle": True})
-    assert not allowed(absolute, {**values, "IsOffroad": False})
+    assert allowed(absolute, {**values, "IsOffroad": False, "engaged": True})
 
 
 @pytest.mark.parametrize("key", sorted(MVL_LOCK_KEYS))

@@ -5327,8 +5327,8 @@
                   "type": "not",
                   "condition": {
                     "type": "capability",
-                    "field": "nrdr_angle_controller_available",
-                    "equals": true
+                    "field": "steer_control_type",
+                    "equals": "angle"
                   }
                 }
               ],
@@ -5404,8 +5404,8 @@
               "key": "NrdrClarityAngleLookaheadMs",
               "widget": "option",
               "title": "Steering Prediction Time",
-              "description": "Clarity angle control: choose the total time ahead the model predicts steering. 0 keeps your previous timing.",
-              "details": "5\u2013400 ms replaces the actuator estimate, software offset and frame allowances. With live learning off, applies next drive to local models with a timed action output (action_t). Other models and JetLink keep their timing. This is not measured steering lag.",
+              "description": "Angle control: choose how far ahead the model predicts steering. 0 uses the normal prediction time.",
+              "details": "With live learning off, changes apply gradually, even while steering is active. 5\u2013400 ms replaces all timing offsets; 0 restores normal timing. Only local models with a timed action output use this. This is not measured steering lag.",
               "min": 0,
               "max": 400,
               "step": 5,
@@ -5413,14 +5413,11 @@
               "visibility": [
                 {
                   "type": "capability",
-                  "field": "nrdr_angle_controller_available",
-                  "equals": true
+                  "field": "steer_control_type",
+                  "equals": "angle"
                 }
               ],
               "enablement": [
-                {
-                  "type": "offroad_only"
-                },
                 {
                   "type": "param",
                   "key": "LagdToggle",

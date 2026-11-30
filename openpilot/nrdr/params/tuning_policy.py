@@ -137,7 +137,7 @@ def tuning_write_allowed(params, key: str | None, *, firmware_prediction_schedul
   # another tune while parked. Persistent CP describes the previous drive.
   # Unknown road state retains the onroad guards; no saved choice is rewritten.
   parked = _enabled(params, "IsOffroad") if is_offroad is None else is_offroad is True
-  if key == "NrdrClarityAngleLookaheadMs" and (not parked or _enabled(params, "LagdToggle")):
+  if key == "NrdrClarityAngleLookaheadMs" and _enabled(params, "LagdToggle"):
     return False
   if key == "NrdrTurnDesireRefresh":
     return parked and _enabled(params, "LaneTurnDesire")
