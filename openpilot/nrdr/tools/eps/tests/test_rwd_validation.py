@@ -93,6 +93,7 @@ GUIDED_IMAGES = {
   "39990-TBA-C120/Legacy and Stock/stock-39990-TBA-C120.rwd",
   "39990-TBA-C120/Proper Torque Mod/39990-TBA,C120-PTM.rwd",
   "39990-TEG-A010/Proper Torque Mod/39990-TEG,A010-PTM.rwd",
+  "39990-TEG-A010/Proper Torque Mod/39990+TEG+A010-Angle-ATM-20261129-15.rwd",
   "39990-TG7-A060 (2019 Honda Pilot)/Legacy and Stock/39990-TG7-A060-STOCK.rwd",
   "39990-TGG-A020/Legacy and Stock/stock-39990-TGG-A020-HatchbackSport.rwd",
   "39990-TGG-A120/Proper Torque Mod/39990-TGG,A120-PTM-20261016b.rwd",
@@ -254,14 +255,24 @@ class TestCuratedRwdLibrary(unittest.TestCase):
         self.assertTrue(self.check_quietly(RWD_DIR / name))
 
   def test_guided_menu_matches_current_drive_images(self):
-    self.assertEqual(len(GUIDED_IMAGES), 23)
-    self.assertEqual(sum("/Proper Torque Mod/" in name for name in GUIDED_IMAGES), 10)
+    self.assertEqual(len(GUIDED_IMAGES), 24)
+    self.assertEqual(sum("/Proper Torque Mod/" in name for name in GUIDED_IMAGES), 11)
     self.assertEqual(sum("stock" in Path(name).name.lower() for name in GUIDED_IMAGES), 13)
     self.assertEqual(set(flash.GUIDED_FLASH_FILES), GUIDED_IMAGES)
     self.assertEqual(
       {Path(path).relative_to(RWD_DIR).as_posix() for path in flash.find_images()},
       GUIDED_IMAGES,
     )
+
+  def test_civic_angle_menu_uses_only_declared_ids(self):
+    folder = "39990-TEG-A010/Proper Torque Mod/"
+    angle = folder + "39990+TEG+A010-Angle-ATM-20261129-15.rwd"
+    torque = folder + "39990-TEG,A010-PTM.rwd"
+    rows = {flash.image_display_name(p): flash.rwd_supported_versions(p) for p in flash.find_images()}
+    self.assertEqual(rows[angle], {flash.norm_fw("39990-TEG,A010"), "39990+TEG+A010"})
+    for eps_id, expected in (("39990-TEG,A010", {angle, torque}), ("39990+TEG+A010", {angle})):
+      with self.subTest(eps_id=eps_id):
+        self.assertEqual({path for path, ids in rows.items() if flash.norm_fw(eps_id) in ids}, expected)
 
   def test_pre_v3_angle_build_is_not_a_guided_choice(self):
     rows = {flash.image_display_name(path): flash.rwd_supported_versions(path) for path in flash.find_images()}

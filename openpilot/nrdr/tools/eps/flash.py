@@ -3,8 +3,8 @@
 Guided EPS flash helper.
 
 Steps it runs for you:
-  1. Reads the car's current EPS firmware and shows the curated Proper Torque
-     Mod and clearly-labelled stock images compatible with your EPS —
+  1. Reads the car's current EPS firmware and shows the curated torque,
+     angle and stock images compatible with your EPS —
      pre-validating each with check_rwd.py. Reference, legacy, and experimental
      files stay out of this menu. If none are compatible (or the car isn't
      fingerprinted yet), it asks before listing the curated images.
@@ -59,8 +59,8 @@ DEFAULT_BUS = 1
 PROBE_BUSES = (0, 1)
 
 # This is deliberately narrower than "every valid .rwd in the library". Only
-# the current Proper Torque Mod images and unambiguous stock recovery images are
-# reviewed choices for the ordinary guided menu. Legacy, testing, WIP, T6Z, and x31
+# explicitly selected torque, angle and stock images are choices for the
+# ordinary guided menu. Legacy, testing, WIP, T6Z, and x31
 # files remain available as catalogued reference material for expert/manual use.
 GUIDED_FLASH_FILES = (
     "39990-TBA-A030/Legacy and Stock/stock-39990-TBA-A030.rwd",
@@ -70,6 +70,7 @@ GUIDED_FLASH_FILES = (
     "39990-TBA-C120/Legacy and Stock/stock-39990-TBA-C120.rwd",
     "39990-TBA-C120/Proper Torque Mod/39990-TBA,C120-PTM.rwd",
     "39990-TEG-A010/Proper Torque Mod/39990-TEG,A010-PTM.rwd",
+    "39990-TEG-A010/Proper Torque Mod/39990+TEG+A010-Angle-ATM-20261129-15.rwd",
     "39990-TG7-A060 (2019 Honda Pilot)/Legacy and Stock/39990-TG7-A060-STOCK.rwd",
     "39990-TGG-A020/Legacy and Stock/stock-39990-TGG-A020-HatchbackSport.rwd",
     "39990-TGG-A120/Proper Torque Mod/39990-TGG,A120-PTM-20261016b.rwd",

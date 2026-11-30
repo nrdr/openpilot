@@ -21,8 +21,9 @@ archived Clarity stock RWD. This is not a hardware recovery test.
 
 The owner supplied two files separately from Drive: `STOCK-39990-TEG-A010-PlusID.rwd`
 and `39990+TEG+A010-Angle-ATM-20261129-15.rwd`. Both are retained byte-for-byte and
-passed the offline RWD container and firmware checksum checks. Neither was
-added to the guided menu. The PlusID filename is not evidence of a verified
+passed the offline RWD container and firmware checksum checks. Angle-ATM build
+0x15 is a guided choice for the Civic IDs declared in its header; Stock PlusID
+remains archive-only. The PlusID filename is not evidence of a verified
 stock recovery path; vehicle compatibility and rollback were not tested here.
 
 ### Clarity AnglePTM replacement — November 21, 2026 (build 0B)
