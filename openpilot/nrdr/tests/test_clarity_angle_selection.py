@@ -164,3 +164,18 @@ def test_migration_never_copies_a_firmware_choice_into_another_cars_preference()
     p.put("NrdrLateralController", 1)
     defaults._migrate_angle_controller(p)
     assert p.get("NrdrLateralController") == 1
+
+
+def test_logging_only_eps_record_does_not_hide_the_angle_image():
+  # A flashed Civic TGG-A120 (Bosch, bus 1): the EPS also answers the logging-only F112 serial query. That record is not a
+  # fingerprinting version, so the car keeps its angle controller; a second non-logging EPS version still removes it.
+  def cp(*records):
+    return SimpleNamespace(brand="honda", carFingerprint="HONDA_CIVIC_BOSCH", steerRatio=16.0,
+                           carFw=[SimpleNamespace(ecu="eps", fwVersion=fw, logging=logging) for fw, logging in records],
+                           lateralTuning=SimpleNamespace(which=lambda: "pid"))
+  sp = SimpleNamespace(flags=int(HondaFlagsSP.EPS_ANGLE_PTM))
+  angle = (b"39990+TGG+A120\x00\x00", False)
+  serial = (b"\x0c BK8K234591D                  ", True)
+  assert angle_controller_available(cp(angle, serial, angle), sp)
+  assert not angle_controller_available(cp(angle, (b"39990-TGG-A120\x00\x00", False)), sp)
+  assert not angle_controller_available(cp(serial), sp)

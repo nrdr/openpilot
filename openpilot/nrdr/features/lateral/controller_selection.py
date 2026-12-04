@@ -100,7 +100,9 @@ def angle_controller_available(CP, CP_SP) -> bool:
   image is one of that car's angle PTM images ('+' in both separator slots). A torque PTM image (',') keeps its torque controllers."""
   if getattr(CP, "brand", "") != "honda" or CP_SP is None or not angle_build(CP, CP_SP):
     return False
-  versions = {bytes(fw.fwVersion).rstrip(b"\0") for fw in getattr(CP, "carFw", ()) if fw.ecu == "eps"}
+  # Logging-only queries (Bosch cars' EPS answers the F112 serial, e.g. b"\x0c BK8K234591D") are never fingerprinting
+  # records: counting them made a flashed TGG-A120 report two EPS versions and lose the angle controller.
+  versions = {bytes(fw.fwVersion).rstrip(b"\0") for fw in getattr(CP, "carFw", ()) if fw.ecu == "eps" and not getattr(fw, "logging", False)}
   known = {image.rstrip(b"\0") for image in angle_eps_images(CP.carFingerprint)}
   return len(versions) == 1 and versions <= known
 
