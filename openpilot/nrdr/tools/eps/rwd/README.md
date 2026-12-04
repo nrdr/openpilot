@@ -11,12 +11,12 @@ categories. [SOURCES.md](SOURCES.md) records the 30 downloaded current PTM/stock
 artifacts, exact source links, and remaining discrepancies. [SHA256SUMS](SHA256SUMS)
 pins those 53 artifacts, the owner-supplied Clarity AnglePTM build 0B, and the
 Stock PlusID and Angle-ATM build 15 packages for both Civic TEG-A010 and Clarity
-TRW-A020. Of those four files, only the Civic Angle-ATM build is a guided choice.
+TRW-A020. Both Angle-ATM images are guided choices; both Stock PlusID images are archive-only.
 
 ## Guided catalog
 
 Run `python3 flash.py` over SSH from the repository root. The command-line helper offers an explicit
-24-image menu: 10 torque images, one angle image and 13 stock images, filtered by the EPS
+25-image menu: 10 torque images, two angle images and 13 stock images, filtered by the EPS
 software IDs in each container. Old C020 and Clarity files remain stored but are
 no longer menu choices. A valid checksum and matching header are not proof of
 vehicle/controller compatibility.
@@ -31,7 +31,7 @@ vehicle/controller compatibility.
 | TGG-A120 Civic | Added `6640806d` | 1 |
 | TLA-A040 CR-V | Drive `26f5390b`; controller-reference mismatch | 1 |
 | TLA-A220 CR-V | Added `2c992997` | 1 |
-| TRW-A020 Clarity | ClarityMax September PTM (`9e2e9885`); pre-0x15 angle images are archive-only | 1 |
+| TRW-A020 Clarity | ClarityMax September PTM (`9e2e9885`); Angle-ATM 0x15 trk1999 (`0a793b10`) | 1; not offered for the plus ID |
 | TXM-A040 Insight | Drive `833a41bf`; controller-reference mismatch | 1 |
 | THR-A020 Odyssey | No PTM file in Drive | 1 added |
 | TJB-A220 RDX | Added `68a6fdb4`; runtime PTM admission remains disabled | 2 added |

@@ -66,7 +66,7 @@ EXPECTED_ASSETS = {
   "39990-TLA-A220 (2021 Honda CR-V)/Proper Torque Mod/39990-TLA,A220-PTM-20261016b.rwd": "2c99299725fa34ad65a7f5d25a7f32659f5fb97d173fd2789e2428aea8959227",
   "39990-TRW-A020 (Honda Clarity)/Legacy and Stock/39990-TRW-A020 (stock).rwd": "d08a7f5c18ea6af9aaa1b366828fef226bb4ce192dc89a3d79d9c2661e1a7673",
   "39990-TRW-A020 (Honda Clarity)/Legacy and Stock/STOCK-39990-TRW-A020-PlusID.rwd": "248ea7427f89d53eac0390ba317cf4c904f881e2af4a978478d77fc0752a8acf",
-  "39990-TRW-A020 (Honda Clarity)/Proper Torque Mod/39990+TRW+A020-Angle-ATM-20261129-15.rwd": "c2a21974cdaa81b776dc8f3f0c8c17115436051d6080889b0f476699904eac57",
+  "39990-TRW-A020 (Honda Clarity)/Proper Torque Mod/39990+TRW+A020-Angle-ATM-20261203-15-trk1999.rwd": "0a793b1091552bca84005f890e8271891bc3c9e303924636de7df4c227a43f88",
   "39990-TRW-A020 (Honda Clarity)/Proper Torque Mod/39990+TRW+A020-AnglePTM-20261121-0B.rwd": "8f50b2e280e00063450cba4fbc134c18bd13b178e01c01ce73f72ff0c945704e",
   "39990-TRW-A020 (Honda Clarity)/Proper Torque Mod/ClarityMax-PTM-Latest-092826.rwd": "9e2e98857a6734f4631205cb9550bf7cb61720da566a4c117b9187a8ddf25d61",
   "39990-TRW-A020 (Honda Clarity)/Proper Torque Mod/ClarityMax-PTM.rwd": "d4fe903bcf347495f4321be65a3c650c8c931f1650c3bef6443721da0dd80f7d",
@@ -107,6 +107,7 @@ GUIDED_IMAGES = {
   "39990-TLA-A220 (2021 Honda CR-V)/Legacy and Stock/39990-TLA-A220-stock.rwd",
   "39990-TLA-A220 (2021 Honda CR-V)/Proper Torque Mod/39990-TLA,A220-PTM-20261016b.rwd",
   "39990-TRW-A020 (Honda Clarity)/Legacy and Stock/39990-TRW-A020 (stock).rwd",
+  "39990-TRW-A020 (Honda Clarity)/Proper Torque Mod/39990+TRW+A020-Angle-ATM-20261203-15-trk1999.rwd",
   "39990-TRW-A020 (Honda Clarity)/Proper Torque Mod/ClarityMax-PTM-Latest-092826.rwd",
   "39990-TXM-A040 (2019-2022 Honda Insight)/Legacy and Stock/TXM-A040-STOCK.rwd",
   "39990-TXM-A040 (2019-2022 Honda Insight)/Proper Torque Mod/39990-TXM,A040-PTM.rwd",
@@ -255,8 +256,8 @@ class TestCuratedRwdLibrary(unittest.TestCase):
         self.assertTrue(self.check_quietly(RWD_DIR / name))
 
   def test_guided_menu_matches_current_drive_images(self):
-    self.assertEqual(len(GUIDED_IMAGES), 24)
-    self.assertEqual(sum("/Proper Torque Mod/" in name for name in GUIDED_IMAGES), 11)
+    self.assertEqual(len(GUIDED_IMAGES), 25)
+    self.assertEqual(sum("/Proper Torque Mod/" in name for name in GUIDED_IMAGES), 12)
     self.assertEqual(sum("stock" in Path(name).name.lower() for name in GUIDED_IMAGES), 13)
     self.assertEqual(set(flash.GUIDED_FLASH_FILES), GUIDED_IMAGES)
     self.assertEqual(
@@ -274,13 +275,16 @@ class TestCuratedRwdLibrary(unittest.TestCase):
       with self.subTest(eps_id=eps_id):
         self.assertEqual({path for path, ids in rows.items() if flash.norm_fw(eps_id) in ids}, expected)
 
-  def test_pre_v3_angle_build_is_not_a_guided_choice(self):
+  def test_clarity_menu_offers_current_angle_build_for_declared_ids_only(self):
     rows = {flash.image_display_name(path): flash.rwd_supported_versions(path) for path in flash.find_images()}
     stock = "39990-TRW-A020 (Honda Clarity)/Legacy and Stock/39990-TRW-A020 (stock).rwd"
     torque = "39990-TRW-A020 (Honda Clarity)/Proper Torque Mod/ClarityMax-PTM-Latest-092826.rwd"
-    for eps_id, expected in (("39990-TRW-A020", {stock, torque}), ("39990-TRW,A020", {stock, torque}),
-                             ("39990+TRW+A020", set())):
-      self.assertEqual({path for path, ids in rows.items() if flash.norm_fw(eps_id) in ids}, expected)
+    angle = "39990-TRW-A020 (Honda Clarity)/Proper Torque Mod/39990+TRW+A020-Angle-ATM-20261203-15-trk1999.rwd"
+    self.assertEqual(rows[angle], {"39990,TRW,A010", "39990,TRW,A020", "39990+TRW+A020"})
+    for eps_id, expected in (("39990-TRW-A020", {stock, torque, angle}), ("39990-TRW,A020", {stock, torque, angle}),
+                             ("39990-TRW,A010", {stock, torque, angle}), ("39990+TRW+A020", {angle})):
+      with self.subTest(eps_id=eps_id):
+        self.assertEqual({path for path, ids in rows.items() if flash.norm_fw(eps_id) in ids}, expected)
 
   def test_every_guided_image_passes_updater_checks_and_seed_lookup(self):
     updater = load_eps_update_with_dependency_stubs()

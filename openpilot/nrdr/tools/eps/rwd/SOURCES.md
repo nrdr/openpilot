@@ -9,6 +9,15 @@ files and vehicle-specific flashing scripts were not promoted to current images.
 The table records 30 unique current artifacts, including unchanged local copies.
 Full hashes for all retained assets are in [SHA256SUMS](SHA256SUMS).
 
+### Clarity TRW-A020 Angle-ATM replacement — December 3, 2026
+
+The owner supplied `39990+TRW+A020-Angle-ATM-20261203-15-trk1999.rwd` with an
+`INTERNAL_` filename prefix. Only the filename changed. This image replaces
+the November 29 angle package and is a guided choice for the TRW A010 and A020
+IDs and the plus-delimited A020 ID declared in its header. The stock and
+PTM images are unchanged; neither guided alternative declares the plus ID.
+The replacement passed offline validation, not an on-car flash or recovery test.
+
 ### Clarity TRW-A020 additions — November 29, 2026
 
 The owner supplied `39990+TRW+A020-Angle-ATM-20261129-15.rwd` and
