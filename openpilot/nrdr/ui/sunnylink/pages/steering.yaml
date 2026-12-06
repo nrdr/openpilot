@@ -637,6 +637,10 @@ sections:
         details: "Uses your selected Developer UI layout; the confidence ball stays hidden if its own switch is off."
         visibility:
         - {type: capability, field: device_type, equals: mici}
+      - key: NrdrSuppressTorqueWarnings
+        widget: toggle
+        title: Surpress Torque Warnings
+        description: "Keeps the steering-limit message on screen as a normal alert, without its chime or dashboard Steer Required warning. You must still steer at the limit. Fault, hands-on and disengagement alerts are unchanged."
     - id: nrdr_jetlink
       label: Jetlink
       trigger_key: null

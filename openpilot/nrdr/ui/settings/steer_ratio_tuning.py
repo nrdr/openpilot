@@ -36,6 +36,8 @@ class SteerRatioTuningLayout(Widget):
       return
     if index == 0 and (ui_state.CP is None or get_honda_vgr_profile(ui_state.CP) is None):
       return
+    if index == 1:
+      ui_state.params.put_bool("NrdrSteerRatioModelBlend", False, block=True)
     ui_state.params.put("NrdrSteerRatioMode", (3, 1)[index], block=True)
 
   def _update_state(self):

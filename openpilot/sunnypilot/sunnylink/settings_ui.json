@@ -2130,14 +2130,6 @@
                   ],
                   "enablement": [
                     {
-                      "type": "not",
-                      "condition": {
-                        "type": "param",
-                        "key": "NrdrLateralController",
-                        "equals": 3
-                      }
-                    },
-                    {
                       "type": "any",
                       "conditions": [
                         {
@@ -3488,6 +3480,12 @@
                       "equals": "mici"
                     }
                   ]
+                },
+                {
+                  "key": "NrdrSuppressTorqueWarnings",
+                  "widget": "toggle",
+                  "title": "Surpress Torque Warnings",
+                  "description": "Keeps the steering-limit message on screen as a normal alert, without its chime or dashboard Steer Required warning. You must still steer at the limit. Fault, hands-on and disengagement alerts are unchanged."
                 }
               ]
             },

@@ -103,7 +103,8 @@ def allow_param_write(key: str, onroad: bool, *, handcrafted_profile_available: 
                       honda_tuning_available: bool | None = None,
                       device_yaw_correction_available: bool | None = None,
                       requested_bool: bool | None = None) -> bool:
-  if key in ("NrdrHandcraftedLateralRequest", "NrdrSettingsDefaultsVersion", "NrdrVehicleDefaultsApplied", "NrdrPtmTimingRestoration", "HondaClarityAngleMode"):
+  if key in ("NrdrHandcraftedLateralRequest", "NrdrSettingsDefaultsVersion", "NrdrVehicleDefaultsApplied", "NrdrPtmTimingRestoration",
+             "HondaClarityAngleMode", "NrdrAngleTimingDefaultsApplied"):
     return False
   if onroad and key in ONROAD_WRITE_BLOCKLIST:
     return False

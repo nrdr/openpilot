@@ -532,6 +532,8 @@ def saveParams(params_to_update: dict[str, str], compression: bool = False) -> N
         if str(params.get(key)) not in (str(controller_selection), f"b'{controller_selection}'"):
           raise ValueError("Controller Type readback did not match the requested selection.")
       elif key == "NrdrSteerRatioMode":
+        if ratio_selection == 1:
+          params.put_bool("NrdrSteerRatioModelBlend", False, block=True)
         params.put(key, ratio_selection, block=True)
       elif key == "LaneGuidanceMode":
         from openpilot.nrdr.features.lateral.lane_guidance import set_lane_guidance_mode

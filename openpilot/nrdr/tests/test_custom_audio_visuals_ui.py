@@ -25,7 +25,9 @@ class _Params:
     self.writes = []
 
   def get(self, key, return_default=False):
-    return self.values.get(key, (0 if key == KEY else True) if return_default else None)
+    from openpilot.nrdr.params.specs import PARAM_SPECS
+    default = next((s.default for s in PARAM_SPECS if s.key == key), None)
+    return self.values.get(key, (int(default) if default is not None else None) if return_default else None)
 
   def put_bool(self, key, value, **kwargs):
     self.put(key, value, **kwargs)
@@ -92,6 +94,7 @@ def _load_class(path, class_name, params, methods=None):
     "Callable": Callable, "Params": lambda: params, "tr": lambda text: text,
     "ui_state": SimpleNamespace(params=params), "BigMultiToggle": _Choice, "BigToggle": _Choice,
     "multiple_button_item_sp": lambda **kwargs: SimpleNamespace(config=kwargs, action_item=_Choice()),
+    "toggle_item_sp": lambda **kwargs: SimpleNamespace(config=kwargs, action_item=_Choice()),
   }
   exec(compile(tree, str(path), "exec"), env)
   return env[class_name]
@@ -109,7 +112,7 @@ class TestCustomAudioVisualsUi(unittest.TestCase):
     self.assertEqual(control.config["title"](), "Engagement Sounds")
     self.assertEqual(control.config["description"](), DESCRIPTION)
     self.assertEqual([label() for label in control.config["buttons"]], ["Current", "Legacy"])
-    self.assertEqual(layout._scroller._items, [control])
+    self.assertEqual(layout._scroller._items, [control, layout._torque_warnings])
     for value, expected in ((None, 0), (1, 1), (0, 0), (8, 0)):
       self.params.values[KEY] = value
       layout.show_event()
@@ -127,7 +130,7 @@ class TestCustomAudioVisualsUi(unittest.TestCase):
     self.assertEqual(control.options, ["Current", "Legacy"])
     self.assertEqual(control.config["font_size"], 40)
     self.assertEqual(control.config["description"], DESCRIPTION)
-    self.assertEqual(layout._scroller._items, [control, layout._confidence_ball, layout._developer_sidebar])
+    self.assertEqual(layout._scroller._items, [control, layout._confidence_ball, layout._developer_sidebar, layout._torque_warnings])
     layout.show_event()
     self.assertEqual(control.value, "Current")
     for label, value in (("Legacy", 1), ("Current", 0)):
@@ -141,17 +144,18 @@ class TestCustomAudioVisualsUi(unittest.TestCase):
     self.assertEqual(control.value, "Current")
     self.assertEqual(len(self.params.writes), 2)
 
-  def test_c4_visual_toggles_default_on_and_write_live(self):
+  def test_c4_visual_toggles_defaults_and_write_live(self):
     layout = _load_class(MICI, "CustomAudioVisualsLayoutMici", self.params)()
-    for name, key in (("_confidence_ball", "NrdrConfidenceBall"), ("_developer_sidebar", "NrdrDeveloperSidebar")):
+    for name, key in (("_confidence_ball", "NrdrConfidenceBall"), ("_developer_sidebar", "NrdrDeveloperSidebar"),
+                      ("_torque_warnings", "NrdrSuppressTorqueWarnings")):
       control = getattr(layout, name)
-      self.assertTrue(control.config["initial_state"])
+      self.assertEqual(bool(control.config["initial_state"]), key == "NrdrDeveloperSidebar")
       for value in (False, True):
         control.config["toggle_callback"](value)
         self.assertEqual(self.params.writes[-1], (key, value, {"block": True}))
         layout.show_event()
         self.assertEqual(control.checked, value)
-    self.assertEqual({key for key, _, _ in self.params.writes}, {"NrdrConfidenceBall", "NrdrDeveloperSidebar"})
+    self.assertEqual({key for key, _, _ in self.params.writes}, {"NrdrConfidenceBall", "NrdrDeveloperSidebar", "NrdrSuppressTorqueWarnings"})
 
   def test_c4_device_entry_stays_last_after_derived_layout_additions(self):
     cls = _load_class(DEVICE, "DeviceLayoutMici", self.params, methods={"show_event"})

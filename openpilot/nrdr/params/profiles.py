@@ -197,7 +197,7 @@ SHARED_RECOMMENDED_VALUES = (
   ("GreenLightAlert", True), ("LeadDepartAlert", True), ("TorqueBar", True), ("StandstillTimer", True),
   ("RoadNameToggle", True), ("ShowTurnSignals", True), ("TrueVEgoUI", False), ("HideVEgoUI", False),
   ("RainbowMode", False), ("RocketFuel", True), ("ShowAdvancedControls", True),
-  ("ChevronInfo", 4), ("DevUIInfo", 3), ("NrdrConfidenceBall", True), ("NrdrDeveloperSidebar", True),
+  ("ChevronInfo", 4), ("DevUIInfo", 3), ("NrdrConfidenceBall", False), ("NrdrDeveloperSidebar", True),
   ("NrdrEngagementSoundPack", 1), ("OnroadScreenOffBrightness", 1), ("OnroadScreenOffTimer", 15),
   ("InteractivityTimeout", 120), ("ScreenSaverEnabled", True), ("ScreenSaverTimeout", 300),
   ("DisengageOnAccelerator", False), ("Mads", True), ("MadsMainCruiseAllowed", False),

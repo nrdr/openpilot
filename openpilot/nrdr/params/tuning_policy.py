@@ -55,7 +55,7 @@ RETIRED_TUNING_KEYS = frozenset((
 
 ANGLE_TUNING_KEYS = frozenset(("HondaEpsAngleRateLimit",))
 ANGLE_LOCKED_KEYS = YAW_FIXED_KEYS | frozenset((
-  "NrdrOptimizedLaneChanges", "NrdrSteerRatioMode", "NrdrSteerRatioModelBlend",
+  "NrdrOptimizedLaneChanges", "NrdrSteerRatioModelBlend",
   "NrdrDriverOverrideThreshold", "NrdrOverrideThresholdCenterBoost", "HondaDriverAssistDuringOverride",
   "HondaOverrideFadeUpSecs", "HondaOverrideFadeDownSecs", "HondaOverrideTorqueScale",
   "NrdrLatRateDampingLowSpeed", "NrdrLatRateDampingStandard", "NrdrLatRateDampingHighway",
@@ -116,6 +116,8 @@ def tuning_write_allowed(params, key: str | None, *, firmware_prediction_schedul
                          CP=None, CP_SP=None, is_offroad: bool | None = None, angle_required: bool = False) -> bool:
   if not key:
     return True
+  if key == "NrdrSteerRatioModelBlend" and params.get("NrdrSteerRatioMode") in (1, "1", b"1"):
+    return False
   if key in RETIRED_TUNING_KEYS or key.startswith("NrdrNnlc"):
     return False
   if key in ANGLE_TUNING_KEYS or key in ANGLE_LOCKED_KEYS:

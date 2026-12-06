@@ -54,6 +54,17 @@ def test_detected_config_selects_exact_rack_on_first_start(tmp_path, monkeypatch
     assert (cp.steerControlType == "angle") is expected
     assert not EpsCalStatus(sp).angle_ready  # Selection alone never authorizes output.
     assert params.get("NrdrLateralController") == saved
+    if expected:
+      assert params.get("NrdrClarityAngleLookaheadMs") == 60
+      assert params.get("LagdToggle") is False
+      assert params.get("NrdrAngleTimingDefaultsApplied") is True
+      params.put("NrdrClarityAngleLookaheadMs", 85)
+      params.put_bool("LagdToggle", True)
+      boundary.configure_detected_car_defaults(cp, sp, config, params)
+      assert params.get("NrdrClarityAngleLookaheadMs") == 85
+      assert params.get("LagdToggle") is True
+    else:
+      assert params.get("NrdrAngleTimingDefaultsApplied") is None
   finally:
     config.honda.provider.close()
 

@@ -3,7 +3,7 @@ import pyray as rl
 
 from openpilot.common.params import Params
 from openpilot.system.ui.lib.multilang import tr
-from openpilot.system.ui.sunnypilot.widgets.list_view import multiple_button_item_sp
+from openpilot.system.ui.sunnypilot.widgets.list_view import multiple_button_item_sp, toggle_item_sp
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.network import NavButton
 from openpilot.system.ui.widgets.scroller_tici import Scroller
@@ -24,7 +24,12 @@ class CustomAudioVisualsLayout(Widget):
       button_width=330,
       param="NrdrEngagementSoundPack",
     )
-    self._scroller = Scroller([self._engagement_sounds], line_separator=False, spacing=0)
+    self._torque_warnings = toggle_item_sp(
+      title=lambda: tr("Surpress Torque Warnings"), param="NrdrSuppressTorqueWarnings",
+      description=lambda: tr("Keeps the turn-exceeds-steering-limit message on screen as a normal alert, without its chime or dashboard Steer Required warning. "
+                             "You must still steer when assistance reaches its limit. Fault, hands-on and disengagement alerts are unchanged."),
+    )
+    self._scroller = Scroller([self._engagement_sounds, self._torque_warnings], line_separator=False, spacing=0)
 
   def _render(self, rect):
     self._back_button.set_position(rect.x, rect.y + 20)

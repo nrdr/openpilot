@@ -31,6 +31,7 @@ from openpilot.sunnypilot import get_sanitize_int_param
 from openpilot.nrdr.hooks import NrdrSelfdrive, filter_car_events
 from openpilot.nrdr.features.longitudinal.policy import longitudinal_personality, nrdr_longitudinal_enabled
 from openpilot.nrdr.features.longitudinal.personality import personality_write_lock
+from openpilot.nrdr.features.torque_warning import quiet_torque_alerts
 from openpilot.sunnypilot.selfdrive.car.car_specific import CarSpecificEventsSP
 from openpilot.sunnypilot.selfdrive.car.cruise_helpers import CruiseHelper
 from openpilot.sunnypilot.selfdrive.car.intelligent_cruise_button_management.controller import IntelligentCruiseButtonManagement
@@ -122,6 +123,7 @@ class SelfdriveD(CruiseHelper):
     self.is_metric = self.params.get_bool("IsMetric")
     self.is_ldw_enabled = self.params.get_bool("IsLdwEnabled")
     self.disengage_on_accelerator = self.params.get_bool("DisengageOnAccelerator")
+    self.suppress_torque_warnings = self.params.get_bool("NrdrSuppressTorqueWarnings")
 
     car_recognized = self.CP.brand != 'mock'
 
@@ -608,6 +610,8 @@ class SelfdriveD(CruiseHelper):
                      self.state_machine.soft_disable_timer, pers]
 
     alerts = self.events.create_alerts(self.state_machine.current_alert_types, callback_args)
+    if self.suppress_torque_warnings:
+      alerts = quiet_torque_alerts(alerts)
     # Use the button's latched result, not the asynchronously written/polled ExperimentalMode param.
     alerts_sp = self.events_sp.create_alerts(
       self.state_machine.current_alert_types, callback_args,
@@ -693,6 +697,7 @@ class SelfdriveD(CruiseHelper):
       self.is_metric = self.params.get_bool("IsMetric")
       self.is_ldw_enabled = self.params.get_bool("IsLdwEnabled")
       self.disengage_on_accelerator = self.params.get_bool("DisengageOnAccelerator")
+      self.suppress_torque_warnings = self.params.get_bool("NrdrSuppressTorqueWarnings")
       self.experimental_mode = self.params.get_bool("ExperimentalMode") and self.CP.openpilotLongitudinalControl
       if self.nrdr.personality_sync is not None:
         self.nrdr.personality_sync.poll(self)

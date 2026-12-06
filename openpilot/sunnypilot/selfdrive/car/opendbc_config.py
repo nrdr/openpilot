@@ -125,6 +125,13 @@ def configure_detected_car_defaults(CP, CP_SP, config, params):
     config.honda.provider.close()
     config = build_sunnypilot_car_config(params)
   detected_angle = angle_controller_available(CP, CP_SP)
+  if detected_angle and params.get("NrdrSteerRatioMode") == 1 and params.get("NrdrSteerRatioModelBlend") is True:
+    _put_verified(params, "NrdrSteerRatioModelBlend", False)
+  if detected_angle and params.get("NrdrAngleTimingDefaultsApplied") is not True:
+    # Seed existing angle users once, then preserve subsequent manual/live edits.
+    _put_verified(params, "NrdrClarityAngleLookaheadMs", 60)
+    _put_verified(params, "LagdToggle", False)
+    _put_verified(params, "NrdrAngleTimingDefaultsApplied", True)
   if config.honda.meps_angle_mode != detected_angle:
     config = replace(config, honda=replace(config.honda, meps_angle_mode=detected_angle))
   return config

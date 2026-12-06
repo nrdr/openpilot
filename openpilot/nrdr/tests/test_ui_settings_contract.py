@@ -146,7 +146,10 @@ class TestUiSettingsContract(unittest.TestCase):
     self.assertEqual(panel["id"], "nrdr_custom_audio_visuals")
     self.assertEqual(panel["label"], "Custom Audio & Visuals")
     self.assertIsNone(panel["trigger_key"])
-    item, ball, sidebar = panel["items"]
+    item, ball, sidebar, torque = panel["items"]
+    self.assertEqual(torque["key"], "NrdrSuppressTorqueWarnings")
+    self.assertEqual(torque["title"], "Surpress Torque Warnings")
+    self.assertFalse(torque.get("enablement"))
     self.assertEqual([ball["key"], sidebar["key"]], ["NrdrConfidenceBall", "NrdrDeveloperSidebar"])
     self.assertEqual(item["key"], "NrdrEngagementSoundPack")
     self.assertEqual(item["widget"], "multiple_button")
