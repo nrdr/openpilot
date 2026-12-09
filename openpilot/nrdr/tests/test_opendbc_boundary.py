@@ -249,10 +249,14 @@ class TestOpendbcBoundary(unittest.TestCase):
     try:
       self.assertFalse(honda.bosch_a_radar)
       self.assertFalse(provider._workers_started)
-      # The full longitudinal mode is captured once at startup. Background
-      # refresh and all other live-setting reads remain dormant here.
-      self.assertEqual({key for key, _ in params.reads} & {str(key) for group in SLOW_PARAM_GROUPS for key in group},
-                       {str(NrdrHondaParamKey.HONDA_LIVE_LEARNING_GAS), str(NrdrHondaParamKey.NRDR_HONDA_WIND_BRAKE)})
+      # Honda reads these longitudinal settings and the angle-controller selection
+      # once at startup, before the background refresh starts.
+      slow_keys = {str(key) for group in SLOW_PARAM_GROUPS for key in group}
+      self.assertCountEqual([key for key, _ in params.reads if key in slow_keys], [
+        str(NrdrHondaParamKey.HONDA_LIVE_LEARNING_GAS),
+        str(NrdrHondaParamKey.NRDR_HONDA_WIND_BRAKE),
+        str(NrdrHondaParamKey.NRDR_LATERAL_CONTROLLER),
+      ])
       provider.initialize_live_learning_gas(False)
       self.assertTrue(provider._workers_started)
     finally:
