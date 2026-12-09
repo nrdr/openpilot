@@ -19,7 +19,7 @@ from opendbc.sunnypilot.car.runtime_config import HondaLiveTuning
 
 from openpilot.nrdr.params.generated.keys import NrdrParamKey
 from openpilot.nrdr.params.longitudinal_controller import CONTROLLER_KEY, LongitudinalController, decode_controller
-from openpilot.nrdr.car.mvl_state import LEARNER_META_PATH, MvlStateStore
+from openpilot.nrdr.car.mvl_state import LEARNER_META_PATH, MvlStateStore, put_unsynced
 
 
 REFRESH_PERIOD = 0.5
@@ -458,9 +458,13 @@ class HondaParamsProvider:
       return
 
     try:
-      self._params.put(str(OpendbcParamKey.HONDA_GAS_ALPHA), gas_alpha, block=True)
-      self._params.put(str(OpendbcParamKey.HONDA_GAS_FACTOR), gas_factor, block=True)
-      self._params.put(str(OpendbcParamKey.HONDA_WIND_FACTOR), wind_factor, block=True)
+      for key, value in (
+        (OpendbcParamKey.HONDA_GAS_ALPHA, gas_alpha),
+        (OpendbcParamKey.HONDA_GAS_FACTOR, gas_factor),
+        (OpendbcParamKey.HONDA_WIND_FACTOR, wind_factor),
+      ):
+        if not put_unsynced(self._params, str(key), value):
+          return
     except Exception:
       return
 
@@ -489,15 +493,9 @@ class HondaParamsProvider:
       with temporary_path.open("w", encoding="utf-8") as file:
         json.dump(metadata, file, sort_keys=True)
         file.write("\n")
-        file.flush()
-        os.fsync(file.fileno())
+      # No fsync: atomic replace only (see mvl_state.put_unsynced). A power cut
+      # may lose the latest metadata, leaving the previous or pending state.
       temporary_path.replace(self._metadata_path)
-      if hasattr(os, "O_DIRECTORY"):
-        directory_fd = os.open(temporary_path.parent, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-          os.fsync(directory_fd)
-        finally:
-          os.close(directory_fd)
       return True
     except OSError:
       try:

@@ -1,9 +1,12 @@
 from dataclasses import asdict
 import json
+import os
 from pathlib import Path
-from tempfile import TemporaryDirectory
+import shutil
+from tempfile import TemporaryDirectory, mkdtemp
 from threading import Event, get_ident
 import unittest
+import weakref
 from unittest.mock import patch
 
 from opendbc.car.honda.interface import CarInterface as HondaCarInterface
@@ -47,10 +50,42 @@ class FakeParams:
     self.unknown = {str(key) for key in unknown}
     self.fail_keys = set()
     self.fail_writes = set()
-    self.noop_writes = set()
     self.reads = []
     self.writes = []
     self.write_event = Event()
+    self.noop_writes = set()
+    # Unsynced writes (temp file + os.replace) land as real files here and are
+    # read back by get(); a file wins over the seeded `values` entry. Keys in
+    # noop_writes are redirected to a sink directory, modelling a write that did
+    # not take effect.
+    self.directory = mkdtemp(prefix="fake-params-")
+    weakref.finalize(self, shutil.rmtree, self.directory, True)
+    self.unsynced_writes = []
+
+  def check_key(self, key):
+    key = str(key)
+    if key in self.unknown:
+      raise UnknownKeyName(key)
+    return key
+
+  def get_param_path(self, key):
+    key = str(key)
+    self.unsynced_writes.append((key, get_ident()))
+    self.write_event.set()
+    if key in self.fail_writes:
+      return os.path.join(self.directory, "missing-dir", key)
+    if key in self.noop_writes:
+      os.makedirs(os.path.join(self.directory, "sink"), exist_ok=True)
+      return os.path.join(self.directory, "sink", key)
+    return os.path.join(self.directory, key)
+
+  def forget(self, key):
+    key = str(key)
+    self.values.pop(key, None)
+    try:
+      os.unlink(os.path.join(self.directory, key))
+    except FileNotFoundError:
+      pass
 
   def get(self, key, return_default=False):
     key = str(key)
@@ -59,6 +94,11 @@ class FakeParams:
       raise UnknownKeyName(key)
     if key in self.fail_keys:
       raise OSError(key)
+    try:
+      with open(os.path.join(self.directory, key)) as f:
+        return f.read()
+    except FileNotFoundError:
+      pass
     if key in self.values:
       return self.values[key]
     return self.defaults.get(key) if return_default else None
@@ -74,8 +114,7 @@ class FakeParams:
       raise OSError(key)
     self.writes.append((key, value, block, get_ident()))
     self.write_event.set()
-    if key not in self.noop_writes:
-      self.values[key] = value
+    self.values[key] = value
 
 
 class TestOpendbcBoundary(unittest.TestCase):
@@ -463,8 +502,9 @@ class TestOpendbcBoundary(unittest.TestCase):
         with self.subTest(key=key, invalid=invalid):
           provider._write_longitudinal_state(0.2, 1.2, 0.8, "HONDA_CLARITY")
           if invalid is None:
-            params.values.pop(str(key))
+            params.forget(key)
           else:
+            params.forget(key)
             params.values[str(key)] = invalid
           self.assertEqual(provider.load_gas_alpha("HONDA_CLARITY"), 0.0)
           self.assertEqual(provider.load_longitudinal_factors("HONDA_CLARITY"), (1.0, 1.0))
@@ -478,18 +518,19 @@ class TestOpendbcBoundary(unittest.TestCase):
       provider.persist_longitudinal_state(0.2, 1.2, 0.8, "HONDA_CLARITY")
       self.assertTrue(params.write_event.wait(1.0))
       for _ in range(100):
-        if len(params.writes) >= 3 and metadata_path.exists():
+        if len(params.unsynced_writes) >= 3 and metadata_path.exists():
           metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
           if metadata.get("pending") is False:
             break
         Event().wait(0.01)
 
-      self.assertEqual([(key, value, block) for key, value, block, _ in params.writes[-3:]], [
-        (str(OpendbcParamKey.HONDA_GAS_ALPHA), 0.2, True),
-        (str(OpendbcParamKey.HONDA_GAS_FACTOR), 1.2, True),
-        (str(OpendbcParamKey.HONDA_WIND_FACTOR), 0.8, True),
+      self.assertEqual([key for key, _ in params.unsynced_writes[-3:]], [
+        str(OpendbcParamKey.HONDA_GAS_ALPHA),
+        str(OpendbcParamKey.HONDA_GAS_FACTOR),
+        str(OpendbcParamKey.HONDA_WIND_FACTOR),
       ])
-      self.assertTrue(all(thread_id != caller_thread for *_, thread_id in params.writes[-3:]))
+      self.assertEqual([float(params.get(key)) for key, _ in params.unsynced_writes[-3:]], [0.2, 1.2, 0.8])
+      self.assertTrue(all(thread_id != caller_thread for _, thread_id in params.unsynced_writes[-3:]))
       metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
       self.assertEqual(metadata["car_fingerprint"], "HONDA_CLARITY")
       self.assertEqual(metadata["learn_version"], 2)
@@ -511,6 +552,7 @@ class TestOpendbcBoundary(unittest.TestCase):
 
     self.assertTrue(provider._write_queue.empty())
     self.assertEqual(params.writes, [])
+    self.assertEqual(params.unsynced_writes, [])
 
   def test_legacy_partial_param_writes_fail_closed_and_retry_atomically(self):
     write_keys = (
@@ -555,6 +597,7 @@ class TestOpendbcBoundary(unittest.TestCase):
     with patch.object(provider, "_commit_longitudinal_metadata", return_value=False):
       provider._write_longitudinal_state(0.3, 1.3, 0.7, "HONDA_CLARITY")
     self.assertEqual(params.writes, [])
+    self.assertEqual(params.unsynced_writes, [])
 
     original_commit = provider._commit_longitudinal_metadata
     commits = 0
@@ -570,7 +613,7 @@ class TestOpendbcBoundary(unittest.TestCase):
     self.assertEqual(provider.load_gas_alpha("HONDA_CLARITY"), 0.0)
     self.assertEqual(provider.load_longitudinal_factors("HONDA_CLARITY"), (1.0, 1.0))
 
-  def test_blocking_param_noop_is_detected_by_typed_readback(self):
+  def test_ineffective_param_write_is_detected_by_typed_readback(self):
     for noop_key in (
       OpendbcParamKey.HONDA_GAS_ALPHA,
       OpendbcParamKey.HONDA_GAS_FACTOR,
@@ -587,6 +630,44 @@ class TestOpendbcBoundary(unittest.TestCase):
         self.assertIs(json.loads(metadata_path.read_text(encoding="utf-8"))["pending"], True)
         self.assertEqual(provider.load_gas_alpha("HONDA_CLARITY"), 0.0)
         self.assertEqual(provider.load_longitudinal_factors("HONDA_CLARITY"), (1.0, 1.0))
+
+  def test_longitudinal_persistence_never_fsyncs(self):
+    params = FakeParams()
+    metadata_path = self.tmp_path / "meta.json"
+    provider = HondaParamsProvider(params, start_worker=False, metadata_path=metadata_path)
+
+    def no_fsync(fd):
+      raise AssertionError("fsync must not be called")
+
+    with patch.object(os, "fsync", no_fsync):
+      provider._write_longitudinal_state(0.2, 1.2, 0.8, "HONDA_CLARITY")
+      self.assertTrue(provider._commit_longitudinal_metadata({"pending": False}))
+      provider._write_longitudinal_state(0.2, 1.2, 0.8, "HONDA_CLARITY")
+    self.assertIs(json.loads(metadata_path.read_text(encoding="utf-8"))["pending"], False)
+    self.assertEqual(provider.load_gas_alpha("HONDA_CLARITY"), 0.2)
+    self.assertEqual(provider.load_longitudinal_factors("HONDA_CLARITY"), (1.2, 0.8))
+    self.assertEqual(params.writes, [])
+
+  def test_failed_replace_leaves_no_temp_file_and_state_is_retried(self):
+    params = FakeParams()
+    metadata_path = self.tmp_path / "meta.json"
+    provider = HondaParamsProvider(params, start_worker=False, metadata_path=metadata_path)
+    real_replace = os.replace
+
+    def failing_param_replace(src, dst):
+      if os.path.dirname(os.fspath(dst)) == params.directory:
+        raise OSError("test replace failure")
+      return real_replace(src, dst)
+
+    with patch.object(os, "replace", failing_param_replace):
+      provider._write_longitudinal_state(0.2, 1.2, 0.8, "HONDA_CLARITY")
+    self.assertEqual(os.listdir(params.directory), [])
+    self.assertIs(json.loads(metadata_path.read_text(encoding="utf-8"))["pending"], True)
+    self.assertEqual(provider.load_longitudinal_factors("HONDA_CLARITY"), (1.0, 1.0))
+
+    provider._write_longitudinal_state(0.2, 1.2, 0.8, "HONDA_CLARITY")
+    self.assertIs(json.loads(metadata_path.read_text(encoding="utf-8"))["pending"], False)
+    self.assertEqual(provider.load_longitudinal_factors("HONDA_CLARITY"), (1.2, 0.8))
 
   def test_opendbc_and_all_production_callers_use_only_the_typed_boundary(self):
     repository_root = Path(__file__).resolve().parents[3]
