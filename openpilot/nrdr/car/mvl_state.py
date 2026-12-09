@@ -4,8 +4,9 @@ Keep filesystem operations out of opendbc and off the control thread. The
 one-key/second schedule follows MVL 657358074; queued snapshots coalesce.
 """
 import math
+import os
 from pathlib import Path
-from threading import Event, Lock, Thread
+from threading import Event, Lock, Thread, get_native_id
 
 
 LEARNER_META_PATH = Path("/data/honda_learner_meta.json")
@@ -59,6 +60,29 @@ MVL_STATE_KEYS = {
 }
 
 
+# Params.put does write + fsync + rename + fsync(dir). Each fsync forces an ext4
+# journal commit, which in data=ordered mode first flushes all other dirty data
+# (loggerd video) and stalls every other /data user. Learned values are written
+# with a temp file + os.replace and no fsync instead: a power cut can lose the
+# last few seconds of learning but never leaves a torn value (the rename is
+# atomic). Matches MVL mvl-boston/opendbc 0a12a896c. No fallback to params.put.
+def put_unsynced(params, key: str, value: float) -> bool:
+  params.check_key(key)
+  path = params.get_param_path(key)
+  tmp_path = os.path.join(os.path.dirname(path), f".tmp_value_nrdr_{os.getpid()}_{get_native_id()}")
+  try:
+    with open(tmp_path, "w") as f:
+      f.write(str(float(value)))
+    os.replace(tmp_path, path)
+  except OSError:
+    try:
+      os.unlink(tmp_path)
+    except OSError:
+      pass
+    return False
+  return True
+
+
 class MvlStateStore:
   def __init__(self, params, *, start_worker=True):
     self._params = params
@@ -108,8 +132,10 @@ class MvlStateStore:
       if self._written.get(key) == value:
         continue
       try:
-        self._params.put(MVL_STATE_KEYS[key], value, block=True)
+        ok = put_unsynced(self._params, MVL_STATE_KEYS[key], value)
       except Exception:
+        ok = False
+      if not ok:
         # Retry later, without replacing a newer queued value.
         with self._lock:
           self._pending.setdefault(key, value)
