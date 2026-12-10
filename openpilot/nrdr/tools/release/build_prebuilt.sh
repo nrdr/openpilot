@@ -92,6 +92,27 @@ run_scons() {
   "$SCONS_BIN" -j1 "$@"
 }
 
+build_clean_panda() (
+  # Build from the overlaid clean tree, not the installed Panda or the full
+  # package's objects. Panda's standalone SConstruct needs no host rebuild.
+  cd "$BUILD_DIR/panda"
+  export PYTHONPATH="$BUILD_DIR"
+  export PYTHONDONTWRITEBYTECODE=1
+  local outputs=(board/obj/panda_h7.bin.signed board/obj/bootstub.panda_h7.bin
+                 board/obj/body_h7.bin.signed board/obj/bootstub.body_h7.bin tests/libpanda/libpanda.so)
+  local output
+  "$SCONS_BIN" -Q --no-cache -c "${outputs[@]}"
+  for output in "${outputs[@]}"; do
+    [ ! -e "$output" ] || die "clean Panda still contains a full-build artifact: $output"
+  done
+  "$SCONS_BIN" -Q --no-cache -j1 "${outputs[@]}"
+  for output in "${outputs[@]}"; do
+    [ -s "$output" ] || die "clean Panda build did not produce $output"
+  done
+  find . -type f \( -name '*.o' -o -name '*.os' -o -name '*.pyc' \) -delete
+  rm -f -- .sconsign.dblite
+)
+
 validate_runtime_linkage() {
   local locationd="$BUILD_DIR/openpilot/sunnypilot/selfdrive/locationd/locationd"
   local liblive="$BUILD_DIR/openpilot/sunnypilot/selfdrive/locationd/models/generated/liblive.so"
@@ -472,6 +493,7 @@ RELEASE_COMMIT="$(git rev-parse HEAD)"
 
 echo "[-] Building mandatory $CLEAN_BRANCH tree T=$SECONDS"
 apply_clean_overlay
+build_clean_panda
 python3 "$SOURCE_DIR/openpilot/nrdr/tools/release/validate_model_artifacts.py" "$BUILD_DIR"
 git branch -D "$CLEAN_BRANCH" 2>/dev/null || true
 git checkout --orphan "$CLEAN_BRANCH"

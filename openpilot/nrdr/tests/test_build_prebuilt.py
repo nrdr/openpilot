@@ -89,6 +89,42 @@ def write_probe_executable(path: Path, log_path: Path) -> None:
   make_executable(path)
 
 
+@pytest.mark.parametrize("fault", ["none", "stale", "missing"])
+def test_clean_panda_cannot_ship_inherited_or_missing_firmware(tmp_path: Path, fault: str) -> None:
+  script = BUILD_SCRIPT.read_text(encoding="utf-8")
+  clean_stage = script.split('RELEASE_COMMIT="$(git rev-parse HEAD)"', 1)[1]
+  assert clean_stage.index("\napply_clean_overlay\n") < clean_stage.index("\nbuild_clean_panda\n") < clean_stage.index("CLEAN_COMMIT=")
+  # Exercise only the actual packaging function, never the release or push.
+  function = "build_clean_panda() (" + script.split("build_clean_panda() (", 1)[1].split("\n)\n", 1)[0] + "\n)"
+  image = tmp_path / "panda/board/obj/panda_h7.bin.signed"
+  image.parent.mkdir(parents=True)
+  image.write_text("inherited")
+  probe = tmp_path / "probe"
+  probe.write_text("""#!/usr/bin/env bash
+set -eu
+[[ " $* " == *" --no-cache "* ]]
+for out in "$@"; do
+  [[ $out != -* ]] || continue
+  if [[ " $* " == *" -c "* ]]; then
+    if [[ $FAULT != stale ]]; then rm -f -- "$out"; fi
+  elif [[ $FAULT != missing || $out != board/obj/panda_h7.bin.signed ]]; then
+    mkdir -p "$(dirname "$out")"
+    echo rebuilt > "$out"
+  fi
+done
+""", encoding="utf-8", newline="\n")
+  make_executable(probe)
+  result = subprocess.run([BASH, "-c", 'set -eu\ndie() { echo "$*" >&2; return 1; }\n' + function + "\nbuild_clean_panda"],
+                          env={**os.environ, "BUILD_DIR": bash_path(tmp_path), "SCONS_BIN": bash_path(probe), "FAULT": fault},
+                          capture_output=True, text=True)
+  if fault == "none":
+    assert result.returncode == 0, result.stderr
+    assert image.read_text().strip() == "rebuilt"
+  else:
+    assert result.returncode != 0
+    assert ("full-build artifact" if fault == "stale" else "did not produce") in result.stderr
+
+
 def write_fake_readelf(path: Path, log_path: Path, locationd_runpath: str) -> None:
   path.parent.mkdir(parents=True, exist_ok=True)
   contents = "\n".join((
