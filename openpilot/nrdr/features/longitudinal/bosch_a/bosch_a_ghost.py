@@ -68,6 +68,20 @@ def _snap(lead):
                          aLead=float(getattr(lead, 'aLeadK', 0.0)), yRel=float(getattr(lead, 'yRel', 0.0)))
 
 
+# Widened trigger "the cause of the brake has gone" (replay arm W; nothing on the car): the lead is still there but its speed
+# rose CG_REC m/s within CG_WIN_S while its accel still reads <= CG_ALEAD (a lead cannot brake hard and speed up).
+# Evidence (REPLAY only, fresh/ghost PH1 tune, post-hoc): 0 change on the 18 real brakes (E2) except 7 fires on 0000011a s09 changing aT <= 0.03 and
+# 1 fire on 0000011f s12 (+0.05 PTM); lifts the 11f/11a tail ~1.0-1.1 m/s of commanded speed; costs: up to 0.64 harder rows after a lift,
+# trigger tuned on replay.
+CG_ALEAD = -2.0       # m/s^2
+CG_REC = 1.0           # m/s
+CG_WIN_S = 0.4           # s
+CG_BACK_S = 0.5          # s; the lift bound is the planner target this long before the fire
+CG_MAX_S = 1.5           # s
+CG_REFALL = 1.0          # m/s; vLead this far below its value at the fire = the lead brakes again: end
+CG_LIFT = True         # may the output rise above the planner target (to F)?
+
+
 class Ghost:
   def __init__(self, src, ttl: float):
     self.tid = src.tid
@@ -83,6 +97,7 @@ class Ghost:
     self.gas_clear = False
     self.cam_clear_s = 0.0
     self.raw_seen = False
+    self.counted = False
 
   def advance(self, dt: float, v_ego: float):
     self.age += dt
@@ -100,6 +115,8 @@ class GhostLetoff:
     self.fired = 0      # ghosts born
     self.cleared = 0    # ghosts cleared for the fast let-off
     self.end_reason = ''  # why the last ghost ended (back/closing/ttl/skip/reset); diagnostic only
+    self.hist: list[tuple[float | None, float]] = []  # (vLead, planner target) per cycle, newest last
+    self.lift: float | None = None
 
   def reset(self):
     if self.ghost is not None:
@@ -107,6 +124,8 @@ class GhostLetoff:
     self.prev = None
     self.ghost = None
     self.nogas_s = 0.0
+    self.hist = []
+    self.lift = None
 
   @property
   def no_gas(self) -> bool:
@@ -118,6 +137,33 @@ class GhostLetoff:
     prob, x = model_lead0[0], model_lead0[1]
     return prob < CAM_CLEAR_PROB or (x - CAM_RADAR_DX) > g.d + CAM_FAR_M
 
+  def _cg_step(self, g, cur, v_ego: float, skip: bool):
+    g.age += self.dt
+    ended = (skip or cur is None or cur.tid != g.tid or g.age >= CG_MAX_S or cur.vLead <= g.v_fire - CG_REFALL)
+    if ended:
+      self.end_reason = 'cg_end'
+      self.ghost = None
+      self.lift = None
+      return None, None
+    return FAST_JERK, 0.0
+
+  def _cg_trigger(self, cur, prev_target: float, v_ego: float):
+    n = int(round(CG_WIN_S / self.dt))
+    vs = [h[0] for h in self.hist[-n:] if h[0] is not None]
+    if not (cur is not None and prev_target < TRIGGER_PREV_TARGET and cur.aLead <= CG_ALEAD and vs and cur.vLead - min(vs) >= CG_REC):
+      return None
+    g = Ghost(cur, CG_MAX_S)
+    g.cg = True
+    g.v_fire = cur.vLead
+    g.letoff_clear = True
+    g.counted = True
+    self.cleared += 1
+    self.fired += 1
+    b = int(round(CG_BACK_S / self.dt))
+    t_back = self.hist[-b][1] if len(self.hist) >= b else prev_target
+    self.lift = min(t_back, ghost_a_req(cur.dRel, v_ego, cur.vLead, 0.0)) if CG_LIFT else None
+    return g
+
   def update(self, lead_one, prev_target: float, v_ego: float, raw_y: dict[int, float] | None, model_lead0=None,
              skip: bool = False):
     """Returns (jerk, floor): let off at up to `jerk` but not above `floor` (None, None = base let-off only)."""
@@ -125,6 +171,9 @@ class GhostLetoff:
     self.prev = cur
     self.nogas_s = max(0.0, self.nogas_s - self.dt)
     g = self.ghost
+    self.hist = (self.hist + [(cur.vLead if cur is not None else None, prev_target)])[-20:]
+    if g is not None and getattr(g, 'cg', False):
+      return self._cg_step(g, cur, v_ego, skip)
 
     if g is not None:
       g.advance(self.dt, v_ego)
@@ -156,7 +205,7 @@ class GhostLetoff:
         g.letoff_clear = True
       # Arm G3: a ghost extrapolated behind us is no longer a clear (84 s7 dropout "cleared" that way at 1.65 s): it only
       # shows the extrapolation was wrong, not that the car left. The ghost then runs out on GHOST_MAX_S.
-      if g.letoff_clear and not getattr(g, 'counted', False):
+      if g.letoff_clear and not g.counted:
         g.counted = True
         self.cleared += 1
       if g.gas_clear:
@@ -176,6 +225,11 @@ class GhostLetoff:
       if raw_y is not None and g.tid >= 0 and g.tid in raw_y:
         g.raw_seen = True
 
+    if g is None and not skip:
+      g = self._cg_trigger(cur, prev_target, v_ego)
+      if g is not None:
+        self.ghost = g
+        return FAST_JERK, 0.0
     if g is None:
       return None, None
     if g.letoff_clear:

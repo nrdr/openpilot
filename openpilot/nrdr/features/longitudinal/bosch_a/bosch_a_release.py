@@ -228,6 +228,9 @@ class BoschARelease:
     fast = min(float(target), max(prev + BRAKE_RELEASE_JERK * self.dt, min(prev + jerk * self.dt, floor)))  # ty: ignore[invalid-argument-type]
     if fast > base:
       self.rise_ticks = BRAKE_RELEASE_DWELL_TICKS + 1
+    lift = getattr(self.ghost, 'lift', None)
+    if lift is not None and jerk is not None:  # cause-gone ghost: release past the planner target to the bound, never below base
+      fast = max(fast, min(prev + jerk * self.dt, lift))
     return float(max(base, fast))
 
   def step(self, *, lead_one, prev: float, target: float, lane_change_state=None, left_blinker: bool = False,
