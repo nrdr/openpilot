@@ -91,6 +91,49 @@ HELD_VREL_SLOPE_MIN = -1.0
 HELD_VREL_DISAGREE = 8.0
 HELD_VREL_MIN_S = 0.3
 HELD_VREL_MARGIN = 1.0
+# Near-range newborn disagreement bound (C-016; scratch candidate, level: replay only, not road tested; default OFF).
+# Route 11c8fa231c0499ed|0000014c--908c27a58d, segments 15-17: the car braked about -2.1 m/s^2 for about 1 s three times (t = 950.0,
+# 968.3 and 1041.0 s from route start). Each time radard switched lead0 from the vision lead to a young camera-object-list
+# track (Bosch-A 0x280-0x2FF, whose U11 field reports vRel ~ -vEgo, so its published vLead sits near zero):
+#   track 13: dRel 15.4 m, published vLead ~ +0.2 m/s;  track 47: 22.2 m, ~ -0.5 m/s;  track 41: 11.0 m, ~ +0.2 m/s.
+# The car was moving in all three: the track's own dRel slope plus vEgo gives 2.9-6 m/s, vision gives 5-7 m/s. Nothing stopped it:
+# track_matches_vision accepts a 10 m/s speed gap, the C-013 held-vRel bound needs dRel >= 50 m and an unmeasured point, and the
+# C-010 camera cap needs dRel >= 50 m. So below 50 m, while the track is newborn and the camera lead stands at the same range, the
+# published vRel/vLead/vLeadK may be raised (never lowered) toward min(range-slope speed, vision speed) - NEWBORN_MARGIN, slewed
+# in and out (D-042: no step). dRel, aLeadK, yRel and the point are untouched (D-041: publish a bound, never delete). It runs last,
+# on the published lead, so it can only remove braking that the earlier stages left, never past the vision lead's read.
+#   NEAR_NEWBORN_BOUND: master switch, default True (False gives output byte-identical to before C-016; no Params key, so no artifact rebuild).
+#   NEWBORN_T: the track must be at most this old (s), counted in radard cycles since its first point; the three events were
+#     young tracks that had just taken over lead0. Older tracks are left to the existing stages.
+#   NEWBORN_MAX_D: dRel below this (m); at and above it C-010 / C-013 own the case (their far bound is 50 m).
+#   vision lead confidence: the filtered model lead prob must be at least starpilot_toggles.lead_detection_probability, the
+#     threshold get_lead already uses for vision leads (0.35).
+#   NEWBORN_RANGE_FRAC: |dRel_track - dRel_vision| must be within this fraction of the vision range (same 0.3 as CAP_RANGE_FRAC).
+#   NEWBORN_SLOPE_WINDOW_S / NEWBORN_SLOPE_MIN_SAMPLES: the least-squares range slope is over the last 0.6 s, at least 5 samples.
+#   NEWBORN_SLOPE_V_MIN: slope + vEgo must be at least this (m/s); a real stopping lead (slope speed ~ 0) is not raised.
+#   NEWBORN_GAP_MIN: slope speed minus published vLead must be at least this (m/s); the three events were 2.7-6.5 m/s.
+#   NEWBORN_GAP_S: that gap must hold continuously this long (s) before the bound acts.
+#   NEWBORN_MARGIN: the target is min(slope speed, vision speed) - this (m/s), so the bound stays under both witnesses.
+#   NEWBORN_DV_RATE: slew rate of the correction, in and out (m/s per second); the C-010 CAP_DV_RATE is 8, this is the 10 the
+#     spec fixed. The correction only ever moves at this rate, including when the target falls while engaged (D-042), so
+#     while it decays it can exceed the current target for at most the decay time. A track switch still resets it to 0.
+#   NEWBORN_DECEL_WINDOW_S / NEWBORN_DECEL_MAX: the range-slope speed may not fall faster than NEWBORN_DECEL_MAX (m/s^2) over
+#     the last NEWBORN_DECEL_WINDOW_S (s); a slowing lead is never raised. Replay 2026-12-09 on routes 14c/14e found three raises
+#     on decelerating leads (one a car stopping at 9.7 m) with the guard absent. Without that much slope history the bound waits.
+#   NEWBORN_T was 2.0 s; the Chronos 0000014c track 47 event (~970 s) was 2.2 s old when it braked, so it is 2.5 s.
+NEAR_NEWBORN_BOUND: bool = True
+NEWBORN_T = 2.5
+NEWBORN_MAX_D = 50.0
+NEWBORN_RANGE_FRAC = 0.30
+NEWBORN_SLOPE_WINDOW_S = 0.6
+NEWBORN_SLOPE_MIN_SAMPLES = 5
+NEWBORN_SLOPE_V_MIN = 2.0
+NEWBORN_GAP_MIN = 2.5
+NEWBORN_GAP_S = 0.3
+NEWBORN_MARGIN = 0.5
+NEWBORN_DV_RATE = 10.0
+NEWBORN_DECEL_WINDOW_S = 0.3
+NEWBORN_DECEL_MAX = 1.0
 POST_STANDSTILL_RADAR_LEAD_PERSISTENCE_FRAMES = 3
 POST_STANDSTILL_RADAR_LEAD_URGENT_TTC = 1.5
 POST_STANDSTILL_RADAR_LEAD_URGENT_DISTANCE = 1.5
@@ -107,6 +150,7 @@ class Track:
     self.last_direct_vrel = math.nan   # vRel of the latest point the parser marked measured
     self.direct_age = 0                # radard cycles since then
     self.held_vrel_cycles = 0          # radard cycles the held-vRel range-slope condition has held continuously
+    self.age_cycles = 0                # radard cycles since this track's first point (C-016 newborn test)
     self.aLeadTau = FirstOrderFilter(_LEAD_ACCEL_TAU, 0.45, DT_MDL)
     self.K_A = kalman_params.A
     self.K_C = kalman_params.C
@@ -231,6 +275,82 @@ def held_vrel_bound(lead: dict[str, Any], track: Track) -> dict[str, Any]:
   for key in ('vRel', 'vLead', 'vLeadK'):
     out[key] = float(lead[key]) + delta
   return out
+
+
+def newborn_slope_speed(track: Track, v_ego: float) -> float:
+  """Range-slope lead speed (m/s): least-squares slope of the track's dRel over the last NEWBORN_SLOPE_WINDOW_S plus v_ego.
+  NaN with fewer than NEWBORN_SLOPE_MIN_SAMPLES samples."""
+  n = round(NEWBORN_SLOPE_WINDOW_S / DT_MDL) + 1
+  samples = [float(x) for x in list(track.range_history)[-n:] if not math.isnan(x)]
+  if len(samples) < NEWBORN_SLOPE_MIN_SAMPLES:
+    return math.nan
+  mean_t = (len(samples) - 1) / 2.0 * DT_MDL
+  mean_x = sum(samples) / len(samples)
+  den = sum((i * DT_MDL - mean_t) ** 2 for i in range(len(samples)))
+  return sum((i * DT_MDL - mean_t) * (x - mean_x) for i, x in enumerate(samples)) / den + v_ego
+
+
+class NearNewbornBound:
+  """C-016, see NEWBORN_*. Per lead index; call `apply` once per radard cycle on the final published leads."""
+  def __init__(self, dt: float = DT_MDL):
+    self.dt = dt
+    self.track_ids = [-1, -1]
+    self.gap_cycles = [0, 0]
+    self.dv = [0.0, 0.0]   # the correction applied last cycle
+    self.active = [False, False]  # for replay/debug: the bound moved the lead this cycle
+    self.slope_hist: list[list[float]] = [[], []]  # recent range-slope speeds of the current track, per lead index
+
+  def _target(self, index: int, lead: dict[str, Any], track: Track | None, model_lead, lead_prob: float, prob_min: float,
+              v_ego: float, model_v_ego: float) -> tuple[bool, float]:
+    """(conditions hold this cycle, target correction dv >= 0)."""
+    hist = self.slope_hist[index]
+    slope_v = newborn_slope_speed(track, v_ego) if track is not None else math.nan
+    hist.append(slope_v)
+    k = round(NEWBORN_DECEL_WINDOW_S / self.dt)
+    del hist[:-(k + 1)]
+    if track is None or float(lead_prob) < prob_min or track.age_cycles * self.dt > NEWBORN_T + 1e-9:
+      return False, 0.0
+    d_rel = float(lead['dRel'])
+    if d_rel >= NEWBORN_MAX_D:
+      return False, 0.0
+    vision_d = float(model_lead.x[0]) - RADAR_TO_CAMERA
+    if abs(d_rel - vision_d) > NEWBORN_RANGE_FRAC * max(vision_d, 0.0):
+      return False, 0.0
+    if len(hist) < k + 1 or math.isnan(hist[0]) or (slope_v - hist[0]) / (k * self.dt) < -NEWBORN_DECEL_MAX:
+      return False, 0.0  # slowing lead, or not enough slope history to tell
+    if math.isnan(slope_v) or slope_v < NEWBORN_SLOPE_V_MIN or slope_v - float(lead['vLead']) < NEWBORN_GAP_MIN:
+      return False, 0.0
+    vision_v = v_ego + (float(model_lead.v[0]) - model_v_ego)
+    target_v = min(slope_v, vision_v) - NEWBORN_MARGIN
+    return True, max(target_v - float(lead['vLead']), 0.0)
+
+  def apply(self, output: list[dict[str, Any]], model_leads, tracks, lead_probs, prob_min: float, v_ego: float,
+            model_v_ego: float) -> list[dict[str, Any]]:
+    step = NEWBORN_DV_RATE * self.dt
+    published = []
+    for index, lead in enumerate(output):
+      radar_lead = lead.get('present', False) and lead.get('radar', False)
+      track_id = int(lead.get('radarTrackId', -1)) if radar_lead else -1
+      if track_id != self.track_ids[index]:
+        self.gap_cycles[index] = 0
+        self.dv[index] = 0.0
+        self.slope_hist[index] = []
+      self.track_ids[index] = track_id
+      track = tracks.get(track_id) if track_id >= 0 else None
+      cond, target = self._target(index, lead, track, model_leads[index], float(lead_probs[index]), prob_min, v_ego, model_v_ego) \
+        if track is not None else (False, 0.0)
+      self.gap_cycles[index] = self.gap_cycles[index] + 1 if cond else 0
+      held = cond and self.gap_cycles[index] * self.dt >= NEWBORN_GAP_S - 1e-9
+      goal = target if held else 0.0
+      dv = min(max(goal, self.dv[index] - step), self.dv[index] + step)  # rate-limited both ways, engaged or not (D-042)
+      self.dv[index] = dv
+      self.active[index] = dv > 0.0
+      if dv > 0.0:
+        lead = dict(lead)
+        for key in ('vLead', 'vLeadK', 'vRel'):
+          lead[key] = float(lead[key]) + dv
+      published.append(lead)
+    return published
 
 
 def weak_lead_distance_ratio(track: Track, lead: capnp._DynamicStructReader, model_v_ego: float) -> float:
@@ -457,6 +577,7 @@ class BoschALeadPolicy:
     self._last_tracks_frame = -1
     self.camera_witness = CameraWitness()  # C-012: the 1 s tapered cap hold is always on
     self.camera_slow_bound = CameraSlowBound()
+    self.near_newborn_bound = NearNewbornBound()
     self.camera_ranges: list[deque[float]] = [deque(maxlen=TREND_SAMPLES) for _ in range(2)]  # model lead x per cycle
 
   def update_tracks(self, sm, rr, radar):
@@ -487,6 +608,7 @@ class BoschALeadPolicy:
       else:
         track.direct_age += 1
       track.held_vrel_cycles = track.held_vrel_cycles + 1 if held_vrel_condition(track) else 0
+      track.age_cycles += 1
       self.tracks[identifier].objectStatus = statuses.get(identifier, 0)
 
   def leads(self, sm, radar, model_v_ego):
@@ -533,6 +655,9 @@ class BoschALeadPolicy:
       urgent_v_rels,
     )
     output = self.camera_slow_bound.apply(output, leads, self.v_ego, model_v_ego, lead_probs)
+    if NEAR_NEWBORN_BOUND:
+      output = self.near_newborn_bound.apply(output, leads, self.tracks, lead_probs,
+                                             float(getattr(self.lead_toggles, 'lead_detection_probability', 0.35)), self.v_ego, model_v_ego)
     for index, lead in enumerate(output):
       if lead.get('present', False) and lead.get('radar', False):
         identifier = int(lead.get('radarTrackId', -1))
