@@ -1,0 +1,21 @@
+BO_ 228 STEERING_CONTROL: 5 ADAS
+ SG_ STEER_TORQUE : 7|16@0- (1,0) [-4096|4096] "" EPS
+ SG_ STEER_TORQUE_REQUEST : 23|1@0+ (1,0) [0|1] "" EPS
+ SG_ SET_ME_X00 : 22|7@0+ (1,0) [0|127] "" EPS
+ SG_ SET_ME_X00_2 : 31|8@0+ (1,0) [0|255] "" EPS
+ SG_ COUNTER : 37|2@0+ (1,0) [0|3] "" EPS
+ SG_ CHECKSUM : 35|4@0+ (1,0) [0|15] "" EPS
+
+BO_ 399 STEER_STATUS: 7 EPS
+ SG_ STEER_TORQUE_SENSOR : 7|16@0- (-1,0) [-31000|31000] "tbd" EON
+ SG_ STEER_ANGLE_RATE : 23|16@0- (-0.1,0) [-31000|31000] "deg/s" EON
+ SG_ STEER_STATUS : 39|4@0+ (1,0) [0|15] "" EON
+ SG_ STEER_CONTROL_ACTIVE : 35|1@0+ (1,0) [0|1] "" EON
+ SG_ STEER_CONFIG_INDEX : 43|4@0+ (1,0) [0|15] "" EON
+ SG_ COUNTER : 53|2@0+ (1,0) [0|3] "" EON
+ SG_ CHECKSUM : 51|4@0+ (1,0) [0|3] "" EON
+
+VAL_ 399 STEER_STATUS 7 "permanent_fault" 6 "tmp_fault" 5 "fault_1" 4 "no_torque_alert_2" 3 "low_speed_lockout" 2 "no_torque_alert_1" 1 "driver_steering" 0 "normal" ;
+
+CM_ SG_ 228 SET_ME_X00 "modified-EPS protocol v3 (opendbc sunnypilot/car/honda/meps_protocol.py), byte 2 of the angle frame (bits 3:2 = 3 marker, request bit 7 = 0): 0x4C DRIVE, 0x0D STANDBY (target 0). 0x0C YIELD (bit 6 clear) is the driver-override hand-back request: the EPS firmware still honours it (authority 0 at once, target pinned to the wheel), but openpilot does not send it on builds 0x15 and up (the EPS owns the override law) and panda blocks YIELD frames on this branch";
+VAL_ 228 SET_ME_X00 76 "v3_drive" 13 "v3_standby" 12 "v3_yield_unused_on_0x15";
