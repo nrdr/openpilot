@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 # Usage: python3 check_rwd.py <file.rwd> [file2.rwd ...]
 
+import hashlib
 import struct
 import sys
 
 DECRYPT_LOOKUP = {144: 72, 218: 55, 255: 255, 164: 1, 195: 26, 99: 2, 28: 178, 205: 158, 125: 138, 45: 118, 222: 98, 142: 78, 62: 58, 243: 38, 163: 18, 83: 254, 3: 234, 172: 214, 92: 194, 12: 174, 189: 154, 109: 134, 29: 114, 206: 94, 126: 74, 46: 54, 227: 34, 147: 14, 113: 0, 67: 250, 236: 230, 156: 210, 76: 190, 252: 170, 173: 150, 93: 130, 13: 110, 148: 253, 120: 159, 199: 148, 198: 137, 77: 126, 23: 104, 73: 83, 203: 73, 78: 62, 123: 53, 254: 42, 43: 33, 90: 23, 161: 12, 10: 3, 132: 249, 191: 239, 226: 220, 197: 201, 248: 191, 117: 181, 34: 172, 37: 161, 88: 151, 141: 142, 8: 131, 134: 121, 185: 111, 54: 101, 190: 90, 57: 79, 128: 68, 139: 57, 14: 46, 138: 35, 131: 10, 100: 241, 1: 228, 146: 200, 133: 185, 168: 171, 104: 155, 40: 139, 251: 85, 94: 66, 91: 45, 103: 124, 55: 112, 231: 156, 80: 56, 224: 92, 102: 113, 96: 60, 98: 188, 97: 252, 140: 206, 122: 31, 232: 187, 16: 40, 202: 51, 26: 7, 239: 251, 5: 153, 219: 77, 119: 128, 21: 157, 238: 102, 180: 5, 217: 119, 30: 50, 7: 100, 32: 44, 183: 144, 50: 176, 110: 70, 157: 146, 2: 164, 44: 182, 145: 8, 58: 15, 27: 29, 64: 52, 9: 67, 31: 199, 179: 22, 42: 11, 193: 20, 211: 30, 129: 4, 241: 32, 74: 19, 178: 208, 247: 160, 112: 64, 242: 224, 114: 192, 165: 193, 0: 36, 59: 37, 196: 9, 154: 39, 75: 41, 72: 147, 249: 127, 162: 204, 130: 196, 229: 209, 182: 133, 48: 48, 86: 109, 240: 96, 137: 99, 151: 136, 209: 24, 108: 198, 181: 197, 212: 13, 244: 21, 11: 25, 118: 117, 228: 17, 214: 141, 52: 229, 160: 76, 115: 6, 106: 27, 56: 143, 25: 71, 36: 225, 194: 212, 208: 88, 187: 69, 171: 65, 153: 103, 38: 97, 207: 243, 82: 184, 184: 175, 188: 218, 213: 205, 121: 95, 15: 195, 81: 248, 24: 135, 70: 105, 150: 125, 174: 86, 158: 82, 220: 226, 201: 115, 71: 116, 51: 246, 177: 16, 176: 80, 22: 93, 39: 108, 159: 231, 223: 247, 186: 47, 169: 107, 245: 213, 235: 81, 192: 84, 124: 202, 175: 235, 84: 237, 79: 211, 234: 59, 143: 227, 237: 166, 33: 236, 253: 106, 65: 244, 111: 219, 200: 179, 101: 177, 17: 232, 20: 221, 166: 129, 60: 186, 61: 122, 167: 140, 204: 222, 87: 120, 41: 75, 135: 132, 136: 163, 49: 240, 250: 63, 107: 49, 170: 43, 18: 168, 221: 162, 35: 242, 225: 28, 149: 189, 85: 173, 152: 167, 95: 215, 53: 165, 89: 87, 66: 180, 6: 89, 47: 203, 210: 216, 215: 152, 233: 123, 116: 245, 127: 223, 19: 238, 69: 169, 105: 91, 4: 217, 216: 183, 68: 233, 63: 207, 155: 61, 246: 149, 230: 145}
 
 PILOT_APP_ID = b'39990-TG7-A060\x00\x00'
+PILOT_ATM_IDS = (PILOT_APP_ID, b'39990,TG7,A060\x00\x00', b'39990-TG7,A060\x00\x00', b'39990+TG7+A060\x00\x00')
+PILOT_ATM_PAYLOAD_SHA256 = 'aa72a5234a68f5a410da3344b9f6b4f45f24b5d4cab18cd906bb5e27555f1359'
 T6Z_APP_IDS = (
     b'39990-T6Z-A110\x00\x00',
     b'39990-TG7-A040\x00\x00',
@@ -178,10 +181,12 @@ def validate_t6z_firmware(fw):
 
 def validate_pilot_firmware(fw):
     """Keep the existing Pilot LE32 checksum path; A040 is offline-only."""
-    ids = [v.value for v in fw.file_headers[3].values]
+    ids = tuple(v.value for v in fw.file_headers[3].values)
     block = fw.firmware_blocks[0]
-    if ids not in ([PILOT_APP_ID], [b'39990-TG7-A040\x00\x00']) or bytes(fw.keys) != PILOT_KEYS or block["start"] != PILOT_FLASH_START:
+    if ids not in ((PILOT_APP_ID,), (b'39990-TG7-A040\x00\x00',), PILOT_ATM_IDS) or bytes(fw.keys) != PILOT_KEYS or block["start"] != PILOT_FLASH_START:
         raise ValueError("Unexpected 0x50000 firmware identity, layout, or encryption keys")
+    if ids == PILOT_ATM_IDS and hashlib.sha256(fw.firmware_encrypted[0]).hexdigest() != PILOT_ATM_PAYLOAD_SHA256:
+        raise ValueError("Unexpected TG7-A060 ATM payload")
     k0, k1, k2 = PILOT_KEYS
     plain = bytes(((((b + k0) ^ k1) - k2) & 0xff) for b in fw.firmware_encrypted[0])
     total, start = 0, 0
@@ -197,7 +202,7 @@ def require_uds_flashable(fw):
     """Refuse images eps-update.py's UDS sequence must not program."""
     if is_t6z(fw):
         raise ValueError(T6Z_FLASHER)
-    if fw.firmware_blocks[0]["length"] == 0x50000 and [v.value for v in fw.file_headers[3].values] != [PILOT_APP_ID]:
+    if fw.firmware_blocks[0]["length"] == 0x50000 and tuple(v.value for v in fw.file_headers[3].values) not in ((PILOT_APP_ID,), PILOT_ATM_IDS):
         raise ValueError("Pilot A040 is reference-only; its flashing procedure has not been verified")
     if fw.file_headers[2].values[0].value != b'0':
         raise ValueError("not an EPS image at CAN address 0x18DA30F1")

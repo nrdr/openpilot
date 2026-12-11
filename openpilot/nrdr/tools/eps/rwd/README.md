@@ -16,7 +16,7 @@ TRW-A020. Both Angle-ATM images are guided choices; both Stock PlusID images are
 ## Guided catalog
 
 Run `python3 flash.py` over SSH from the repository root. The command-line helper offers an explicit
-25-image menu: 10 torque images, two angle images and 13 stock images, filtered by the EPS
+26-image menu: 10 torque images, three angle images and 13 stock images, filtered by the EPS
 software IDs in each container. Old C020 and Clarity files remain stored but are
 no longer menu choices. A valid checksum and matching header are not proof of
 vehicle/controller compatibility.
@@ -35,7 +35,7 @@ vehicle/controller compatibility.
 | TXM-A040 Insight | Drive `833a41bf`; controller-reference mismatch | 1 |
 | THR-A020 Odyssey | No PTM file in Drive | 1 added |
 | TJB-A220 RDX | Added `68a6fdb4`; runtime PTM admission remains disabled | 2 added |
-| TG7-A060 Pilot | No PTM file in Drive | 1 |
+| TG7-A060 Pilot | Owner-supplied Angle-ATM 0x15, 2026-12-07 (`17f54065`) | 1; stock image does not declare the plus ID |
 
 Missing PTM files are not fabricated or substituted with legacy tunes.
 

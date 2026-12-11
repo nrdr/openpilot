@@ -72,6 +72,7 @@ GUIDED_FLASH_FILES = (
     "39990-TEG-A010/Proper Torque Mod/39990-TEG,A010-PTM.rwd",
     "39990-TEG-A010/Proper Torque Mod/39990+TEG+A010-Angle-ATM-20261129-15.rwd",
     "39990-TG7-A060 (2019 Honda Pilot)/Legacy and Stock/39990-TG7-A060-STOCK.rwd",
+    "39990-TG7-A060 (2019 Honda Pilot)/Proper Torque Mod/39990+TG7+A060-Angle-ATM-20261207-15.rwd",
     "39990-TGG-A020/Legacy and Stock/stock-39990-TGG-A020-HatchbackSport.rwd",
     "39990-TGG-A120/Proper Torque Mod/39990-TGG,A120-PTM-20261016b.rwd",
     "39990-TGG-A120/stock-39990-TGG-A120.rwd",
