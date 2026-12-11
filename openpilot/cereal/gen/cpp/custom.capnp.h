@@ -3561,7 +3561,7 @@ public:
 
   inline  ::uint32_t getFlags() const;
 
-  inline  ::int16_t getSafetyParam() const;
+  inline  ::uint16_t getSafetyParam() const;
 
   inline bool hasNeuralNetworkLateralControl() const;
   inline  ::cereal::CarParamsSP::NeuralNetworkLateralControl::Reader getNeuralNetworkLateralControl() const;
@@ -3603,8 +3603,8 @@ public:
   inline  ::uint32_t getFlags();
   inline void setFlags( ::uint32_t value);
 
-  inline  ::int16_t getSafetyParam();
-  inline void setSafetyParam( ::int16_t value);
+  inline  ::uint16_t getSafetyParam();
+  inline void setSafetyParam( ::uint16_t value);
 
   inline bool hasNeuralNetworkLateralControl();
   inline  ::cereal::CarParamsSP::NeuralNetworkLateralControl::Builder getNeuralNetworkLateralControl();
@@ -8215,17 +8215,17 @@ inline void CarParamsSP::Builder::setFlags( ::uint32_t value) {
       ::capnp::bounded<0>() * ::capnp::ELEMENTS, value);
 }
 
-inline  ::int16_t CarParamsSP::Reader::getSafetyParam() const {
-  return _reader.getDataField< ::int16_t>(
+inline  ::uint16_t CarParamsSP::Reader::getSafetyParam() const {
+  return _reader.getDataField< ::uint16_t>(
       ::capnp::bounded<2>() * ::capnp::ELEMENTS);
 }
 
-inline  ::int16_t CarParamsSP::Builder::getSafetyParam() {
-  return _builder.getDataField< ::int16_t>(
+inline  ::uint16_t CarParamsSP::Builder::getSafetyParam() {
+  return _builder.getDataField< ::uint16_t>(
       ::capnp::bounded<2>() * ::capnp::ELEMENTS);
 }
-inline void CarParamsSP::Builder::setSafetyParam( ::int16_t value) {
-  _builder.setDataField< ::int16_t>(
+inline void CarParamsSP::Builder::setSafetyParam( ::uint16_t value) {
+  _builder.setDataField< ::uint16_t>(
       ::capnp::bounded<2>() * ::capnp::ELEMENTS, value);
 }
 
