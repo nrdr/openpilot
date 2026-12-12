@@ -60,3 +60,18 @@ def test_modified_clarity_interceptor_camera_flags_round_trip(alpha_long, releas
   assert type(cp_sp.flags) is int and cp_sp.flags == 47
   with custom.CarParamsSP.from_bytes(convert_to_capnp(cp_sp).to_bytes()) as restored:
     assert restored.flags == 47 and restored.safetyParam == 3
+
+
+def test_pilot_a060_angle_safety_param_round_trip():
+  firmware = [structs.CarParams.CarFw(ecu="eps", fwVersion=b"39990+TG7+A060\x00\x00")]
+  fp = gen_empty_fingerprint()
+  fp[0][0x201] = 8
+  config = make_test_car_config()
+  config = replace(config, honda=replace(config.honda, meps_angle_mode=True))
+  cp = CarInterface.get_params(CAR.HONDA_PILOT, fp, firmware, True, False, False, config)
+  cp_sp = CarInterface.get_params_sp(cp, CAR.HONDA_PILOT, fp, firmware, True, False, False)
+  setup_interfaces(CarInterface, cp, cp_sp, config)
+  assert cp.steerControlType == structs.CarParams.SteerControlType.angle
+  assert cp_sp.safetyParam == 0xC02A  # Pilot profile 6 and the flags from the failing route
+  with custom.CarParamsSP.from_bytes(convert_to_capnp(cp_sp).to_bytes()) as restored:
+    assert restored.safetyParam == cp_sp.safetyParam

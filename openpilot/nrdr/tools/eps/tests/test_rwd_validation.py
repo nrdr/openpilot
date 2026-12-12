@@ -46,6 +46,7 @@ EXPECTED_ASSETS = {
   "39990-TG7-A040 (2016 Honda Pilot)/Legacy and Stock/39990-TG7-A040-STOCK.rwd": "64ac87f422f3f15879eaffdcd1b9387f0c7820a42141c0b2e2baebf939c82bbb",
   "39990-TG7-A060 (2019 Honda Pilot)/Legacy and Stock/39990-TG7-A060-STOCK.bin": "d28c27b573ef610a479875107002ac7d9a84689ba5f3660686d0aecf1afb7555",
   "39990-TG7-A060 (2019 Honda Pilot)/Legacy and Stock/39990-TG7-A060-STOCK.rwd": "f13d6b28e60ed5a39d2117c461c0c759a3d8b742b39ea9bfd6861ed7cc9fe184",
+  "39990-TG7-A060 (2019 Honda Pilot)/Proper Torque Mod/39990+TG7+A060-Angle-ATM-20261207-15.rwd": "17f540652d41f16c845494db8a5c9baaf94f259f675e16e1a4d5bb0d0432a469",
   "39990-TG7-A060 (2019 Honda Pilot)/Work in Progress/39990-TG7-A060-2X (2019 Honda Pilot)": "6ef205bceb5128f48e27182fa4e128173f2f6c0995192efd57809c237b81e40f",
   "39990-TGG-A020/Legacy and Stock/mod-39990-TGG,A020-HatchbackSport.rwd": "3a8cdf57ad75306e74d387d399306aa355628f2101c4589f9c7c1721901e235c",
   "39990-TGG-A020/Legacy and Stock/stock-39990-TGG-A020-HatchbackSport.rwd": "9b43471586cd39e31e7d932d31684b5c4bee056bc4de53d638bb3b02ee9ad73d",
@@ -95,6 +96,7 @@ GUIDED_IMAGES = {
   "39990-TEG-A010/Proper Torque Mod/39990-TEG,A010-PTM.rwd",
   "39990-TEG-A010/Proper Torque Mod/39990+TEG+A010-Angle-ATM-20261129-15.rwd",
   "39990-TG7-A060 (2019 Honda Pilot)/Legacy and Stock/39990-TG7-A060-STOCK.rwd",
+  "39990-TG7-A060 (2019 Honda Pilot)/Proper Torque Mod/39990+TG7+A060-Angle-ATM-20261207-15.rwd",
   "39990-TGG-A020/Legacy and Stock/stock-39990-TGG-A020-HatchbackSport.rwd",
   "39990-TGG-A120/Proper Torque Mod/39990-TGG,A120-PTM-20261016b.rwd",
   "39990-TGG-A120/stock-39990-TGG-A120.rwd",
@@ -216,7 +218,7 @@ class TestCuratedRwdLibrary(unittest.TestCase):
       return check_rwd.check(path)
 
   def test_exact_drive_audited_asset_paths_hashes_and_manifest(self):
-    self.assertEqual(len(EXPECTED_ASSETS), 58)
+    self.assertEqual(len(EXPECTED_ASSETS), 59)
     manifest = {}
     for line in SHA256_MANIFEST.read_text().splitlines():
       if not line.strip():
@@ -242,7 +244,7 @@ class TestCuratedRwdLibrary(unittest.TestCase):
     self.assertIn(b"39990+TRW+A020", [bytes(v.value).rstrip(b"\x00") for v in plus.file_headers[3].values])
 
   def test_all_rwd_containers_have_valid_outer_checksums(self):
-    self.assertEqual(len(OUTER_CHECKSUM_IMAGES), 55)
+    self.assertEqual(len(OUTER_CHECKSUM_IMAGES), 56)
     for name in OUTER_CHECKSUM_IMAGES:
       with self.subTest(name=name):
         raw = (RWD_DIR / name).read_bytes()
@@ -250,14 +252,14 @@ class TestCuratedRwdLibrary(unittest.TestCase):
         self.assertEqual(struct.unpack("<I", raw[-4:])[0], sum(raw[:-4]) & 0xffffffff)
 
   def test_all_x5a_containers_pass_full_offline_validation(self):
-    self.assertEqual(len(X5A_CONTAINERS), 48)
+    self.assertEqual(len(X5A_CONTAINERS), 49)
     for name in X5A_CONTAINERS:
       with self.subTest(name=name):
         self.assertTrue(self.check_quietly(RWD_DIR / name))
 
   def test_guided_menu_matches_current_drive_images(self):
-    self.assertEqual(len(GUIDED_IMAGES), 25)
-    self.assertEqual(sum("/Proper Torque Mod/" in name for name in GUIDED_IMAGES), 12)
+    self.assertEqual(len(GUIDED_IMAGES), 26)
+    self.assertEqual(sum("/Proper Torque Mod/" in name for name in GUIDED_IMAGES), 13)
     self.assertEqual(sum("stock" in Path(name).name.lower() for name in GUIDED_IMAGES), 13)
     self.assertEqual(set(flash.GUIDED_FLASH_FILES), GUIDED_IMAGES)
     self.assertEqual(
@@ -285,6 +287,20 @@ class TestCuratedRwdLibrary(unittest.TestCase):
                              ("39990-TRW,A010", {stock, torque, angle}), ("39990+TRW+A020", {angle})):
       with self.subTest(eps_id=eps_id):
         self.assertEqual({path for path, ids in rows.items() if flash.norm_fw(eps_id) in ids}, expected)
+
+  def test_pilot_atm_menu_is_limited_to_a060_and_payload_is_pinned(self):
+    angle = "39990-TG7-A060 (2019 Honda Pilot)/Proper Torque Mod/39990+TG7+A060-Angle-ATM-20261207-15.rwd"
+    stock = "39990-TG7-A060 (2019 Honda Pilot)/Legacy and Stock/39990-TG7-A060-STOCK.rwd"
+    rows = {flash.image_display_name(p): flash.rwd_supported_versions(p) for p in flash.find_images()}
+    for eps_id, expected in (("39990-TG7-A060", {angle, stock}), ("39990,TG7,A060", {angle, stock}),
+                             ("39990-TG7,A060", {angle, stock}), ("39990+TG7+A060", {angle}),
+                             ("39990-TG7-A040", set()), ("39990+TG7+A070", set())):
+      self.assertEqual({name for name, ids in rows.items() if flash.norm_fw(eps_id) in ids}, expected)
+    damaged = bytearray((RWD_DIR / angle).read_bytes())
+    damaged[block_offset(damaged) + 8] ^= 1
+    repair_file_checksum(damaged)
+    with self.assertRaisesRegex(ValueError, "Unexpected TG7-A060 ATM payload"):
+      check_rwd.validate_firmware(x5a(damaged))
 
   def test_every_guided_image_passes_updater_checks_and_seed_lookup(self):
     updater = load_eps_update_with_dependency_stubs()
