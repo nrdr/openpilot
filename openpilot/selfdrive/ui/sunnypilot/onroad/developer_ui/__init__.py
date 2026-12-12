@@ -96,8 +96,10 @@ class DeveloperUiRenderer(Widget):
     elif controls_state.lateralControlState.which() == 'pidState':
       elements.append(self.desired_pid_steer_elem.update(sm, ui_state.is_metric))
 
-    elements.append(self.actual_lat_accel_elem.update(sm, ui_state.is_metric))
-    elements.append(self.lane_centering_elem.update(sm, ui_state.is_metric))
+    lane_centering = self.lane_centering_elem.update(sm, ui_state.is_metric)
+    if lane_centering.label != LaneCenteringStatusElement.BLENDFUL_LABEL:
+      elements.append(self.actual_lat_accel_elem.update(sm, ui_state.is_metric))
+    elements.append(lane_centering)
 
     current_y = y
     for element in elements:
