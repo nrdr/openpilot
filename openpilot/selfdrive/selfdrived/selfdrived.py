@@ -538,7 +538,7 @@ class SelfdriveD(CruiseHelper):
         self.events.add(EventName.modeldLagging)
 
     # mute canBusMissing event if in Park, as it sometimes may trigger a false alarm with MADS in Paused state
-    if CS.gearShifter == car.CarState.GearShifter.park and self.mads.enabled:
+    if CS.gearShifter == car.CarState.GearShifter.park and self.mads.enabled and self.mads.pilot_startup is None:
       self.events.remove(EventName.canBusMissing)
 
     sla_state = self.sm['longitudinalPlanSP'].speedLimit.assist.state

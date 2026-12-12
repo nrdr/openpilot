@@ -45,6 +45,8 @@ class MockMADS:
 class TestMADSStateMachine(OpenpilotTestCase):
   def setup_method(self):
     mocker = self._fixture("mocker")
+    # make_event temporarily uses slot zero, which is the real lkasEnable event.
+    self.addCleanup(EVENTS_SP.__setitem__, 0, EVENTS_SP[0])
     self.mads = MockMADS(mocker)
     self.state_machine = StateMachine(self.mads)
     self.events = self.mads.selfdrive.events

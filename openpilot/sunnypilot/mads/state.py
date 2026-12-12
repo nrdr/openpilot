@@ -46,6 +46,41 @@ class StateMachine:
     base_event = any(event_name in GEARS_ALLOW_PAUSED and not keep_lateral_active(event_name) for event_name in self._events.names)
     return bool(base_event or self._events_sp.contains_in_list(GEARS_ALLOW_PAUSED_SILENT))
 
+  def update_pilot_startup(self, startup, eps_waiting: bool, can_resume: bool):
+    # Only these startup checks may clear without a fresh driver request. Other
+    # no-entry/disable events (e.g. DM lockout or invalid sensors) fail closed.
+    startup_checks = (EventName.driverMonitoringFault, EventName.locationdTemporaryError, EventName.steerTempUnavailable)
+    blockers = (ET.USER_DISABLE, ET.IMMEDIATE_DISABLE, ET.NO_ENTRY, ET.SOFT_DISABLE)
+    for events, base in ((self._events, True), (self._events_sp, False)):
+      for name in events.names:
+        if base and (name in startup_checks or keep_lateral_active(name)):
+          continue
+        if any(et in events.get_events_mapping().get(name, {}) for et in blockers):
+          startup.requested = False
+
+    if not (startup.requested and startup.permitted):
+      if self.state == State.paused:
+        if self.check_contains(ET.IMMEDIATE_DISABLE):
+          self.add_current_alert_types(ET.IMMEDIATE_DISABLE)
+        else:
+          self._events_sp.add(EventNameSP.lkasDisable)
+          self.add_current_alert_types(ET.USER_DISABLE)
+      self.state = State.disabled
+      return False, False
+
+    if eps_waiting or not can_resume or self.check_contains(ET.NO_ENTRY) or self.check_contains(ET.SOFT_DISABLE):
+      # The existing paused state acknowledges Panda's *existing* grant. It
+      # publishes active=False, so controlsd does not request steering.
+      self.state = State.paused
+      if self.check_contains(ET.NO_ENTRY):
+        self.add_current_alert_types(ET.NO_ENTRY)
+      elif eps_waiting:
+        self.add_current_alert_types(ET.WARNING)
+      return True, False
+
+    self._events_sp.add(EventNameSP.lkasEnable)
+    return self.update()
+
   def update(self):
     # soft disable timer and current alert types are from the state machine of openpilot
     # decrement the soft disable timer at every step, as it's reset on
