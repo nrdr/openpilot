@@ -35,7 +35,7 @@ vehicle/controller compatibility.
 | TXM-A040 Insight | Drive `833a41bf`; controller-reference mismatch | 1 |
 | THR-A020 Odyssey | No PTM file in Drive | 1 added |
 | TJB-A220 RDX | Added `68a6fdb4`; runtime PTM admission remains disabled | 2 added |
-| TG7-A060 Pilot | Owner-supplied Angle-ATM 0x15, 2026-12-07 (`17f54065`) | 1; stock image does not declare the plus ID |
+| TG7-A060 Pilot | Owner-supplied AnglePTM 0x15, 2026-12-11 (`abd58007`) | 1; stock image does not declare the plus ID |
 
 Missing PTM files are not fabricated or substituted with legacy tunes.
 
