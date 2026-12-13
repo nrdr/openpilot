@@ -98,12 +98,12 @@ def test_engaged_to_standby_is_quiet_and_real_fault_wins(gear, standby):
     assert s.sd.events_sp.has(standby)
     assert not s.sd.events_sp.has(EventNameSP.lkasDisable)
     assert not s.sd.events_sp.has(EventNameSP.lkasEnable)
-    for alert in s.sd.events_sp.create_alerts([ET.PERMANENT, ET.NO_ENTRY]):
-      assert alert.alert_status == log.SelfdriveState.AlertStatus.normal
-      assert alert.alert_size == log.SelfdriveState.AlertSize.small
-      assert alert.audible_alert == log.SelfdriveState.AudibleAlert.none
+    assert s.sd.events_sp.contains(ET.PERMANENT) and s.sd.events_sp.contains(ET.NO_ENTRY)
+    assert not s.sd.events_sp.create_alerts([ET.PERMANENT, ET.NO_ENTRY])
   assert s.step(gear=gear, events=[*events, EventName.accFaulted]) == OFF
   assert ET.IMMEDIATE_DISABLE in s.sd.state_machine.current_alert_types
+  fault_alerts = s.sd.events.create_alerts([ET.IMMEDIATE_DISABLE])
+  assert any(a.alert_type == 'accFaulted/immediateDisable' and a.alert_size != log.SelfdriveState.AlertSize.none for a in fault_alerts)
   assert s.step() == OFF
 
 

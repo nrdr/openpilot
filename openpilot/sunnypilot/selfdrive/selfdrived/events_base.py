@@ -135,6 +135,8 @@ class EventsBase:
           if not isinstance(alert, Alert):
             alert = alert(*callback_args_by_event.get(e, callback_args))
 
+          if alert is EmptyAlert:
+            continue  # Keep the event and its control flags, without entering alert arbitration.
           if DT_CTRL * (self.event_counters[e] + 1) >= alert.creation_delay:
             alert.alert_type = f"{self.get_event_name(e)}/{et}"
             alert.event_type = et
