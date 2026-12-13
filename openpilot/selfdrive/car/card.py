@@ -334,6 +334,8 @@ class Car:
         CC.actuators.torque = 0.
         CC.actuators.curvature = 0.
         CC.actuators.steeringAngleDeg = CS.steeringAngleDeg
+        # CarInterface.apply consumes a reader, just like the normal SubMaster path.
+        CC = CC.as_reader()
       self.last_actuators_output, can_sends = self.CI.apply(CC, convert_carControlSP(CC_SP), now_nanos, model)
       self.pm.send('sendcan', can_list_to_can_capnp(can_sends, msgtype='sendcan', valid=CS.canValid))
 

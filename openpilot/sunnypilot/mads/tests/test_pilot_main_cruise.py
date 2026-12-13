@@ -58,11 +58,13 @@ OFF, WAIT, ON = (False, False), (True, False), (True, True)
 @pytest.mark.parametrize('gear', ['park', 'reverse', 'unknown'])
 def test_blocked_gear_is_armed_not_active_before_and_after_first_engagement(gear):
   s = Startup()
-  events = [EventName.wrongGear] + ([EventName.reverseGear] if gear == 'reverse' else [])
+  events = [EventName.longitudinalGearUnavailable if gear == 'unknown' else EventName.wrongGear]
+  if gear == 'reverse':
+    events.append(EventName.reverseGear)
   assert s.step(gear=gear, events=events) == WAIT
-  assert s.step(gear='manumatic', events=[EventName.wrongGear]) == ON
+  assert s.step(gear='manumatic', events=[EventName.longitudinalGearUnavailable]) == ON
   assert s.step(gear=gear, events=events) == WAIT
-  assert s.step(gear='neutral', events=[EventName.wrongGear]) == ON
+  assert s.step(gear='neutral', events=[EventName.longitudinalGearUnavailable]) == ON
   assert s.step(gear=gear, events=events) == WAIT
   assert s.step(gear=gear, events=events, keys=['cancel']) == OFF
   assert s.step(gear='drive') == OFF
@@ -83,6 +85,25 @@ def test_recorded_startup_order_without_driver_cancel():
   assert s.step() == ON
   assert not s.sd.events_sp.has(EventNameSP.lkasEnable)
   assert s.step(keys=['lkas']) == OFF
+  assert s.step() == OFF
+
+
+@pytest.mark.parametrize('gear,standby', [('park', EventNameSP.silentWrongGear), ('reverse', EventNameSP.silentReverseGear)])
+def test_engaged_to_standby_is_quiet_and_real_fault_wins(gear, standby):
+  s = Startup()
+  assert s.step() == ON
+  events = [EventName.wrongGear] + ([EventName.reverseGear] if gear == 'reverse' else [])
+  for _ in range(3):
+    assert s.step(gear=gear, events=events) == WAIT
+    assert s.sd.events_sp.has(standby)
+    assert not s.sd.events_sp.has(EventNameSP.lkasDisable)
+    assert not s.sd.events_sp.has(EventNameSP.lkasEnable)
+    for alert in s.sd.events_sp.create_alerts([ET.PERMANENT, ET.NO_ENTRY]):
+      assert alert.alert_status == log.SelfdriveState.AlertStatus.normal
+      assert alert.alert_size == log.SelfdriveState.AlertSize.small
+      assert alert.audible_alert == log.SelfdriveState.AudibleAlert.none
+  assert s.step(gear=gear, events=[*events, EventName.accFaulted]) == OFF
+  assert ET.IMMEDIATE_DISABLE in s.sd.state_machine.current_alert_types
   assert s.step() == OFF
 
 

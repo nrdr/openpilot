@@ -192,7 +192,7 @@ class TestNrdrLateralOnlyEvents(OpenpilotTestCase):
   @parameterized.expand([
     EventName.doorOpen,
     EventName.seatbeltNotLatched,
-    EventName.wrongGear,
+    EventName.longitudinalGearUnavailable,
     EventName.brakeHold,
   ], names=["event_name"])
   def test_event_remains_visible_without_pausing_lateral(self, mocker, event_name):
@@ -235,6 +235,7 @@ class TestNrdrLateralOnlyEvents(OpenpilotTestCase):
     assert mads.state_machine.state == State.paused
 
     cs.gearShifter = structs.CarState.GearShifter.neutral
+    sd.events_sp.clear()
     mads.update_events(cs)
     mads.state_machine.update()
     assert mads.state_machine.state == State.enabled

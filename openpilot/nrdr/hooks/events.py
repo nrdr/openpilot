@@ -8,7 +8,6 @@ GearShifter = structs.CarState.GearShifter
 _LATERAL_ONLY_CAR_EVENTS = frozenset({
   EventName.doorOpen,
   EventName.seatbeltNotLatched,
-  EventName.wrongGear,
   EventName.brakeHold,
   EventName.belowEngageSpeed,
 })

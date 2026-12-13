@@ -149,7 +149,7 @@ class TestMADSStateMachine(OpenpilotTestCase):
   @parameterized.expand([
     EventName.doorOpen,
     EventName.seatbeltNotLatched,
-    EventName.wrongGear,
+    EventName.longitudinalGearUnavailable,
     EventName.brakeHold,
     EventName.belowEngageSpeed,
   ], names=["event_name"])
@@ -160,7 +160,7 @@ class TestMADSStateMachine(OpenpilotTestCase):
     assert self.state_machine.state == State.enabled
     assert self.events.has(event_name)
 
-  @parameterized.expand([EventName.reverseGear, EventName.parkBrake], names=["event_name"])
+  @parameterized.expand([EventName.wrongGear, EventName.reverseGear, EventName.parkBrake], names=["event_name"])
   def test_reverse_and_parking_brake_still_disable_mads(self, event_name):
     self.state_machine.state = State.enabled
     self.events.add(event_name)

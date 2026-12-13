@@ -133,25 +133,13 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
   },
 
   EventNameSP.silentWrongGear: {
-    ET.WARNING: Alert(
-      "",
-      "",
-      AlertStatus.normal, AlertSize.none,
-      Priority.LOWEST, VisualAlert.none, AudibleAlert.none, 0.),
-    ET.NO_ENTRY: Alert(
-      "Gear not D",
-      "openpilot Unavailable",
-      AlertStatus.normal, AlertSize.mid,
-      Priority.LOW, VisualAlert.none, AudibleAlert.none, 0.),
+    ET.PERMANENT: NormalPermanentAlert("Park - steering on standby", priority=Priority.LOWEST),
+    ET.NO_ENTRY: NormalPermanentAlert("Park - steering on standby", priority=Priority.LOWEST),
   },
 
   EventNameSP.silentReverseGear: {
-    ET.PERMANENT: Alert(
-      "Reverse\nGear",
-      "",
-      AlertStatus.normal, AlertSize.full,
-      Priority.LOWEST, VisualAlert.none, AudibleAlert.none, .2, creation_delay=0.5),
-    ET.NO_ENTRY: NoEntryAlert("Reverse Gear"),
+    ET.PERMANENT: NormalPermanentAlert("Reverse - steering on standby", priority=Priority.LOWEST),
+    ET.NO_ENTRY: NormalPermanentAlert("Reverse - steering on standby", priority=Priority.LOWEST),
   },
 
   EventNameSP.silentDoorOpen: {
