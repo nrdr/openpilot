@@ -81,6 +81,7 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     commIssueAvgFreq @44;
     tooDistracted @45;
     driverMonitoringFault @105;
+    longitudinalGearUnavailable @106;
     posenetInvalid @46;
     preLaneChangeLeft @48;
     preLaneChangeRight @49;

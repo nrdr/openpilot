@@ -92,6 +92,10 @@ def user_soft_disable_alert(alert_text_2: str) -> AlertCallbackType:
     return UserSoftDisableAlert(alert_text_2)
   return func
 
+def gear_standby_alert(CP, CS, sm, metric, soft_disable_time, personality) -> Alert:
+  gear = {"park": "Park", "reverse": "Reverse"}.get(str(CS.gearShifter), "Gear unavailable")
+  return NormalPermanentAlert(f"{gear} - assistance on standby", priority=Priority.LOWEST)
+
 def startup_master_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
   branch = get_short_branch()  # Ensure get_short_branch is cached to avoid lags on startup
   if "REPLAY" in os.environ:
@@ -657,8 +661,13 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
   },
 
   EventName.wrongGear: {
-    ET.SOFT_DISABLE: user_soft_disable_alert("Gear not D"),
-    ET.NO_ENTRY: NoEntryAlert("Gear not D"),
+    ET.USER_DISABLE: gear_standby_alert,
+    ET.NO_ENTRY: gear_standby_alert,
+  },
+
+  EventName.longitudinalGearUnavailable: {
+    ET.SOFT_DISABLE: user_soft_disable_alert("Cruise unavailable in this gear"),
+    ET.NO_ENTRY: NoEntryAlert("Cruise unavailable in this gear"),
   },
 
   # This alert is thrown when the calibration angles are outside of the acceptable range.
@@ -808,13 +817,9 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
   },
 
   EventName.reverseGear: {
-    ET.PERMANENT: Alert(
-      "Reverse\nGear",
-      "",
-      AlertStatus.normal, AlertSize.full,
-      Priority.LOWEST, VisualAlert.none, AudibleAlert.none, .2, creation_delay=0.5),
-    ET.USER_DISABLE: ImmediateDisableAlert("Reverse Gear"),
-    ET.NO_ENTRY: NoEntryAlert("Reverse Gear"),
+    ET.PERMANENT: gear_standby_alert,
+    ET.USER_DISABLE: gear_standby_alert,
+    ET.NO_ENTRY: gear_standby_alert,
   },
 
   # On cars that use stock ACC the car can decide to cancel ACC for various reasons.
@@ -922,15 +927,6 @@ if HARDWARE.get_device_type() == 'mici':
       ET.PERMANENT: calibration_incomplete_alert,
       ET.SOFT_DISABLE: soft_disable_alert("Calibration Incomplete"),
       ET.NO_ENTRY: NoEntryAlert("Calibrating"),
-    },
-    EventName.reverseGear: {
-      ET.PERMANENT: Alert(
-        "Reverse",
-        "",
-        AlertStatus.normal, AlertSize.full,
-        Priority.LOWEST, VisualAlert.none, AudibleAlert.none, .2, creation_delay=0.5),
-      ET.USER_DISABLE: ImmediateDisableAlert("Reverse"),
-      ET.NO_ENTRY: NoEntryAlert("Reverse"),
     },
   })
 

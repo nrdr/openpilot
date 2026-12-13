@@ -4,11 +4,16 @@ from unittest.mock import Mock
 import pytest
 
 from opendbc.car import structs
+from opendbc.car.honda.values import CAR
+from opendbc.sunnypilot.car.honda.tests.meps_helpers import DRIVE, STANDBY, make, ready
 from opendbc.car.honda.hondacan import create_lkas_hud
 from opendbc.can.packer import CANPacker
-from openpilot.cereal import custom
+from openpilot.cereal import custom, log
 from openpilot.selfdrive.car.card import Car
+from openpilot.selfdrive.car.car_events import CarEvents, EventName
 from openpilot.selfdrive.car.lateral_gear import steering_gear_allowed
+from openpilot.selfdrive.selfdrived.events import ET, AlertSize, AlertStatus, AudibleAlert, VisualAlert
+from openpilot.selfdrive.selfdrived.state import StateMachine
 
 
 @pytest.mark.parametrize('gear', structs.CarState.GearShifter.schema.enumerants)
@@ -37,3 +42,44 @@ def test_selector_at_car_interface_with_stale_active_command(gear):
   msg, = create_lkas_hud(packer, 0, cp, cc.hudControl, sent.latActive, True, False, False, {}, True, False, None)
   assert bool(msg[1][1] & 0x04) == allowed
   assert msg[1][1] & 0x40
+
+
+@pytest.mark.parametrize('gear', ['park', 'reverse'])
+def test_active_pilot_keeps_sending_standby_in_gear(gear):
+  ci = make(CAR.HONDA_PILOT, version=b'39990+TG7+A060\x00\x00')
+  ready(ci)
+  cc = structs.CarControl(enabled=True, latActive=True, actuators=dict(steeringAngleDeg=10.)).as_reader()
+  sp = custom.CarControlSP.new_message().as_reader()
+  car = SimpleNamespace(initialized_prev=True, CI=ci, pm=Mock(), sm=Mock(), can_log_mono_time=1)
+  car.sm.valid = {'modelV2': False}
+  for selected, expected in [('drive', DRIVE), (gear, STANDBY), (gear, STANDBY), ('unknown', STANDBY)]:
+    cs = structs.CarState(gearShifter=selected, standstill=True).as_reader()
+    ci.CS.out = cs
+    Car.controls_update(car, cs, cc, sp)
+    assert car.pm.send.call_args.args[0] == 'sendcan'
+    with log.Event.from_bytes(car.pm.send.call_args.args[1]) as batch:
+      frame, = [bytes(msg.dat) for msg in batch.sendcan if msg.address == 0xe4]
+    assert frame[2] == expected
+    if expected == STANDBY:
+      assert frame[:2] == bytes(2)
+  assert cc.latActive
+
+
+@pytest.mark.parametrize('gear', structs.CarState.GearShifter.schema.enumerants)
+def test_gear_events_and_standby_notice(gear):
+  cp = structs.CarParams(brand='honda', carFingerprint=CAR.HONDA_PILOT)
+  cs = structs.CarState(gearShifter=gear)
+  events = CarEvents(cp).create_common_events(cs, cs)
+  assert events.has(EventName.wrongGear) == (gear in ('park', 'reverse'))
+  assert events.has(EventName.reverseGear) == (gear == 'reverse')
+  if gear in ('neutral', 'unknown'):
+    assert events.has(EventName.longitudinalGearUnavailable)
+  if gear in ('park', 'reverse'):
+    cruise = StateMachine()
+    cruise.state = log.SelfdriveState.OpenpilotState.enabled
+    assert cruise.update(events) == (False, False)
+    alerts = [a for a in events.create_alerts([ET.PERMANENT, ET.USER_DISABLE, ET.NO_ENTRY], [cp, cs, None, False, 0, None])
+              if a.alert_type.split('/')[0] in ('wrongGear', 'reverseGear')]
+    assert alerts
+    assert all((a.alert_status, a.alert_size, a.visual_alert, a.audible_alert) ==
+               (AlertStatus.normal, AlertSize.small, VisualAlert.none, AudibleAlert.none) for a in alerts)

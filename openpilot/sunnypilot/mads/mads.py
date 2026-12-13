@@ -14,7 +14,7 @@ from openpilot.sunnypilot.mads.helpers import MadsSteeringModeOnBrake, read_stee
 from openpilot.sunnypilot.mads.state import StateMachine, GEARS_ALLOW_PAUSED_SILENT
 from openpilot.nrdr.features.driver_policy import AutoLkas
 from openpilot.nrdr.features.driver_policy.pilot_startup import PilotMainCruiseStartup
-from openpilot.selfdrive.car.lateral_gear import steering_gear_allowed
+from openpilot.selfdrive.car.lateral_gear import Gear, steering_gear_allowed
 from openpilot.nrdr.hooks import keep_lateral_active
 
 State = custom.ModularAssistiveDrivingSystem.ModularAssistiveDrivingSystemState
@@ -126,6 +126,10 @@ class ModularAssistiveDrivingSystem:
 
   def update_events(self, CS: structs.CarState):
     self.state_machine.gear = CS.gearShifter
+    if CS.gearShifter == Gear.park:
+      self.events_sp.add(EventNameSP.silentWrongGear)
+    elif CS.gearShifter == Gear.reverse:
+      self.events_sp.add(EventNameSP.silentReverseGear)
     if self.enabled and (self.state_machine.state == State.paused or not steering_gear_allowed(CS.gearShifter)) and any(
       b.type == ButtonType.cancel and b.pressed for b in CS.buttonEvents
     ):
