@@ -8,7 +8,7 @@ import openpilot.cereal.messaging as messaging
 from openpilot.cereal import log, custom
 from opendbc.car.structs import car
 from openpilot.common.constants import CV
-from openpilot.sunnypilot.selfdrive.selfdrived.events_base import EventsBase, Priority, ET, Alert, \
+from openpilot.sunnypilot.selfdrive.selfdrived.events_base import EventsBase, Priority, ET, Alert, EmptyAlert, \
   NoEntryAlert, ImmediateDisableAlert, EngagementAlert, NormalPermanentAlert, AlertCallbackType, wrong_car_mode_alert
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import PCM_LONG_REQUIRED_MAX_SET_SPEED, CONFIRM_SPEED_THRESHOLD
 from openpilot.common.hardware import HARDWARE
@@ -133,13 +133,13 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
   },
 
   EventNameSP.silentWrongGear: {
-    ET.PERMANENT: NormalPermanentAlert("Park - steering on standby", priority=Priority.LOWEST),
-    ET.NO_ENTRY: NormalPermanentAlert("Park - steering on standby", priority=Priority.LOWEST),
+    ET.PERMANENT: EmptyAlert,
+    ET.NO_ENTRY: EmptyAlert,
   },
 
   EventNameSP.silentReverseGear: {
-    ET.PERMANENT: NormalPermanentAlert("Reverse - steering on standby", priority=Priority.LOWEST),
-    ET.NO_ENTRY: NormalPermanentAlert("Reverse - steering on standby", priority=Priority.LOWEST),
+    ET.PERMANENT: EmptyAlert,
+    ET.NO_ENTRY: EmptyAlert,
   },
 
   EventNameSP.silentDoorOpen: {
