@@ -9,7 +9,7 @@ from openpilot.cereal import log, custom
 from openpilot.selfdrive.selfdrived.events import ET
 from openpilot.selfdrive.selfdrived.state import SOFT_DISABLE_TIME
 from openpilot.common.realtime import DT_CTRL
-from openpilot.selfdrive.car.lateral_gear import Gear, steering_gear_allowed
+from openpilot.selfdrive.car.lateral_gear import Gear
 from openpilot.nrdr.hooks import keep_lateral_active
 
 State = custom.ModularAssistiveDrivingSystem.ModularAssistiveDrivingSystemState
@@ -19,7 +19,8 @@ EventNameSP = custom.OnroadEventSP.EventName
 ACTIVE_STATES = (State.enabled, State.softDisabling, State.overriding)
 ENABLED_STATES = (State.paused, *ACTIVE_STATES)
 
-GEARS_ALLOW_PAUSED_SILENT = [EventNameSP.silentWrongGear, EventNameSP.silentReverseGear, EventNameSP.silentBrakeHold,
+GEAR_STANDBY = [EventNameSP.silentWrongGear, EventNameSP.silentReverseGear]
+GEARS_ALLOW_PAUSED_SILENT = [*GEAR_STANDBY, EventNameSP.silentBrakeHold,
                              EventNameSP.silentDoorOpen, EventNameSP.silentSeatbeltNotLatched, EventNameSP.silentParkBrake]
 GEARS_ALLOW_PAUSED = [EventName.wrongGear, EventName.reverseGear, EventName.brakeHold,
                       EventName.doorOpen, EventName.seatbeltNotLatched, EventName.parkBrake]
@@ -36,11 +37,13 @@ class StateMachine:
     self.gear = None
 
   def lateral_only_event(self, name) -> bool:
-    # These base events remain intact for cruise/longitudinal. Lateral uses
-    # the measured selector instead. A contradictory reverse event still stops us.
-    if name == EventName.wrongGear and self.gear is not None:
-      return True
-    if name == EventName.reverseGear and self.gear == Gear.reverse:
+    # Cruise consumes the base gear events. Lateral consumes the corresponding
+    # standby event; a contradictory reverse indication still disables.
+    if name == EventName.longitudinalGearUnavailable:
+      return True  # never relaxes the cruise state machine's gear restrictions
+    if name == EventName.wrongGear:
+      return self._events_sp.contains_in_list(GEAR_STANDBY)
+    if name == EventName.reverseGear and self._events_sp.has(EventNameSP.silentReverseGear):
       return True
     return keep_lateral_active(name)
 
@@ -66,6 +69,8 @@ class StateMachine:
       for name in events.names:
         if base and (name in startup_checks or self.lateral_only_event(name)):
           continue
+        if not base and name in GEAR_STANDBY:
+          continue  # standby is not a cancellation of the driver's startup request
         if any(et in events.get_events_mapping().get(name, {}) for et in blockers):
           startup.requested = False
 
@@ -100,16 +105,23 @@ class StateMachine:
     # ENABLED, SOFT DISABLING, PAUSED, OVERRIDING
     if self.state != State.disabled:
       # user and immediate disable always have priority in a non-disabled state
-      if self.check_contains(ET.USER_DISABLE):
-        if self._events_sp.has(EventNameSP.silentLkasDisable):
+      if self.check_contains(ET.IMMEDIATE_DISABLE):
+        self.state = State.disabled
+        self.add_current_alert_types(ET.IMMEDIATE_DISABLE)
+
+      elif self.check_contains(ET.USER_DISABLE):
+        if self._events_sp.has(EventNameSP.silentLkasDisable) and not self._events_sp.has(EventNameSP.lkasDisable):
           self.state = State.paused
         else:
           self.state = State.disabled
         self.ss_state_machine.current_alert_types.append(ET.USER_DISABLE)
 
-      elif self.check_contains(ET.IMMEDIATE_DISABLE):
-        self.state = State.disabled
-        self.add_current_alert_types(ET.IMMEDIATE_DISABLE)
+      elif self._events_sp.contains_in_list(GEAR_STANDBY):
+        if self.check_contains(ET.SOFT_DISABLE):
+          self.state = State.disabled
+          self.add_current_alert_types(ET.SOFT_DISABLE)
+        else:
+          self.state = State.paused
 
       else:
         # ENABLED
@@ -176,15 +188,11 @@ class StateMachine:
             self.state = State.enabled
           self.add_current_alert_types(ET.ENABLE)
 
-    # Keep driver intent (and the armed HUD), never an active request in P/R.
-    # A genuine disable wins; a gear change alone must not arm a disabled system.
-    gear_blocked = self.gear is not None and not steering_gear_allowed(self.gear)
-    if self.state in (State.enabled, State.overriding) and gear_blocked:
-      self.state = State.paused
-
     # check if MADS is engaged and actuators are enabled
+    if self.gear == Gear.unknown and self.state in ACTIVE_STATES:
+      self.state = State.paused
     enabled = self.state in ENABLED_STATES
-    active = self.state in ACTIVE_STATES and not gear_blocked
+    active = self.state in ACTIVE_STATES
     if active:
       self.add_current_alert_types(ET.WARNING)
 

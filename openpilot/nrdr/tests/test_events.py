@@ -46,7 +46,6 @@ def test_car_events_remain_visible_and_reverse_is_never_suppressed():
 @pytest.mark.parametrize("event_name", [
   EventName.doorOpen,
   EventName.seatbeltNotLatched,
-  EventName.wrongGear,
   EventName.brakeHold,
   EventName.belowEngageSpeed,
 ])

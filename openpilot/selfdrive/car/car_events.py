@@ -111,8 +111,10 @@ class CarEvents:
       events.add(EventName.doorOpen)
     if CS.seatbeltUnlatched:
       events.add(EventName.seatbeltNotLatched)
-    if not is_drivable_gear(CS.gearShifter, CI.DRIVABLE_GEARS, self.CP.brand):
+    if CS.gearShifter in (GearShifter.park, GearShifter.reverse):
       events.add(EventName.wrongGear)
+    elif not is_drivable_gear(CS.gearShifter, CI.DRIVABLE_GEARS, self.CP.brand):
+      events.add(EventName.longitudinalGearUnavailable)
     if CS.gearShifter == GearShifter.reverse:
       events.add(EventName.reverseGear)
     if not CS.cruiseState.available:
