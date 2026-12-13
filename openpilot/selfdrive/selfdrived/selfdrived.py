@@ -551,9 +551,19 @@ class SelfdriveD(CruiseHelper):
 
     self.icbm.run(CS, self.sm['carControl'], self.sm['longitudinalPlanSP'], self.is_metric)
 
+  def read_car_state(self):
+    sample = messaging.recv_one(self.car_state_sock)
+    if (sample is None and self.mads.pilot_startup is not None and self.mads.main_enabled_toggle
+        and self.mads.enabled and not self.mads.active and not self.enabled
+        and self.CS_prev.standstill and self.CS_prev.gearShifter == car.CarState.GearShifter.park):
+      # Parked, already in startup standby: allow one more 20 ms receive on the
+      # same FIFO. A queued Main-off or button edge wakes it immediately. Never
+      # infer permission from a timeout; two empty reads take the normal stale path.
+      sample = messaging.recv_one(self.car_state_sock)
+    return sample.carState if sample is not None else self.CS_prev
+
   def data_sample(self):
-    _car_state = messaging.recv_one(self.car_state_sock)
-    CS = _car_state.carState if _car_state else self.CS_prev
+    CS = self.read_car_state()
 
     self.sm.update(0)
 
