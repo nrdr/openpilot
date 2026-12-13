@@ -12,7 +12,7 @@ from openpilot.cereal import custom, log
 from openpilot.selfdrive.car.card import Car
 from openpilot.selfdrive.car.car_events import CarEvents, EventName
 from openpilot.selfdrive.car.lateral_gear import steering_gear_allowed
-from openpilot.selfdrive.selfdrived.events import ET, AlertSize, AlertStatus, AudibleAlert, VisualAlert
+from openpilot.selfdrive.selfdrived.events import ET, Events
 from openpilot.selfdrive.selfdrived.state import StateMachine
 
 
@@ -66,7 +66,7 @@ def test_active_pilot_keeps_sending_standby_in_gear(gear):
 
 
 @pytest.mark.parametrize('gear', structs.CarState.GearShifter.schema.enumerants)
-def test_gear_events_and_standby_notice(gear):
+def test_gear_events_without_standby_banner(gear):
   cp = structs.CarParams(brand='honda', carFingerprint=CAR.HONDA_PILOT)
   cs = structs.CarState(gearShifter=gear)
   events = CarEvents(cp).create_common_events(cs, cs)
@@ -80,6 +80,12 @@ def test_gear_events_and_standby_notice(gear):
     assert cruise.update(events) == (False, False)
     alerts = [a for a in events.create_alerts([ET.PERMANENT, ET.USER_DISABLE, ET.NO_ENTRY], [cp, cs, None, False, 0, None])
               if a.alert_type.split('/')[0] in ('wrongGear', 'reverseGear')]
-    assert alerts
-    assert all((a.alert_status, a.alert_size, a.visual_alert, a.audible_alert) ==
-               (AlertStatus.normal, AlertSize.small, VisualAlert.none, AudibleAlert.none) for a in alerts)
+    assert not alerts
+    assert events.contains(ET.NO_ENTRY) and events.contains(ET.USER_DISABLE)
+
+
+def test_reverse_event_with_unknown_selector_keeps_gear_warning():
+  events = Events()
+  events.add(EventName.reverseGear)
+  alerts = events.create_alerts([ET.PERMANENT], [None, structs.CarState(gearShifter='unknown'), None, False, 0, None])
+  assert [a.alert_text_1 for a in alerts] == ["Gear unavailable - assistance on standby"]

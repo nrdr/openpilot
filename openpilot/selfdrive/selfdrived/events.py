@@ -12,7 +12,7 @@ from openpilot.common.realtime import DT_CTRL, DT_MDL
 from openpilot.selfdrive.locationd.calibrationd import MIN_SPEED_FILTER
 from openpilot.common.hardware import HARDWARE
 
-from openpilot.sunnypilot.selfdrive.selfdrived.events_base import EventsBase, Priority, ET, Alert, \
+from openpilot.sunnypilot.selfdrive.selfdrived.events_base import EventsBase, Priority, ET, Alert, EmptyAlert, \
   NoEntryAlert, SoftDisableAlert, UserSoftDisableAlert, ImmediateDisableAlert, EngagementAlert, NormalPermanentAlert, \
   StartupAlert, AlertCallbackType, wrong_car_mode_alert
 
@@ -93,8 +93,9 @@ def user_soft_disable_alert(alert_text_2: str) -> AlertCallbackType:
   return func
 
 def gear_standby_alert(CP, CS, sm, metric, soft_disable_time, personality) -> Alert:
-  gear = {"park": "Park", "reverse": "Reverse"}.get(str(CS.gearShifter), "Gear unavailable")
-  return NormalPermanentAlert(f"{gear} - assistance on standby", priority=Priority.LOWEST)
+  if CS.gearShifter in (car.CarState.GearShifter.park, car.CarState.GearShifter.reverse):
+    return EmptyAlert
+  return NormalPermanentAlert("Gear unavailable - assistance on standby", priority=Priority.LOWEST)
 
 def startup_master_alert(CP: car.CarParams, CS: car.CarState, sm: messaging.SubMaster, metric: bool, soft_disable_time: int, personality) -> Alert:
   branch = get_short_branch()  # Ensure get_short_branch is cached to avoid lags on startup
