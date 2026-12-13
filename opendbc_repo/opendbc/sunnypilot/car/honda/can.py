@@ -1,5 +1,5 @@
 from opendbc.car.common.conversions import Conversions as CV
-from opendbc.car.honda.values import HONDA_BOSCH
+from opendbc.car.honda.values import CAR, HONDA_BOSCH
 
 
 ALT_SPEED_STOCK = 0
@@ -9,6 +9,10 @@ ALT_SPEED_CLUSTER = 3
 ALT_DISTANCE_STOCK = 0
 ALT_DISTANCE_RADAR = 1
 ALT_DISTANCE_VELOCITY = 2
+
+# Type 2 clusters whose imperial ACC_HUD set speed is still transmitted in whole km/h.
+# Newer Pilot, Accord and Odyssey variants take mph directly; see carstate.v_cruise_factor.
+TYPE_2_KPH_HUD = frozenset((CAR.HONDA_PILOT, CAR.HONDA_RIDGELINE, CAR.HONDA_ODYSSEY, CAR.HONDA_ACCORD, CAR.HONDA_INSIGHT))
 
 
 def apply_brake_alert_policy(values, fcw, stock_brake, clear_faults: bool):
@@ -75,6 +79,12 @@ def update_acc_hud_values(values, CP, enabled, pcm_speed, pcm_accel, hud_control
     cruise_speed = min(251, max(0, round(options.get("gps_speed_display", 0.0))))
   elif speed_design == ALT_SPEED_CLUSTER:
     cruise_speed = min(251, max(0, round(options.get("cluster_speed_display", 0.0))))
+  elif (speed_design == ALT_SPEED_STOCK and CP.carFingerprint in TYPE_2_KPH_HUD
+        and values["IMPERIAL_UNIT"] and 0 < hud_v_cruise < 250):
+    # The Pilot sweep fits round(wire_kph / 1.61). Keep the original byte if it already reads correctly.
+    target_mph = round(hud_v_cruise * CV.KPH_TO_MPH)
+    if round(int(hud_v_cruise + 0.5) / 1.61) != target_mph:
+      cruise_speed = round(target_mph * 1.61)
 
   if distance_design == ALT_DISTANCE_RADAR:
     hud_distance = _lead_distance(hud_control.leadVisible, hud_control.leadDistance)
