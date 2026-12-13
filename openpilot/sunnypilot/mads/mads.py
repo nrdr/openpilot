@@ -13,14 +13,14 @@ from openpilot.common.params import Params
 from openpilot.sunnypilot.mads.helpers import MadsSteeringModeOnBrake, read_steering_mode_param, MADS_NO_ACC_MAIN_BUTTON
 from openpilot.sunnypilot.mads.state import StateMachine, GEARS_ALLOW_PAUSED_SILENT
 from openpilot.nrdr.features.driver_policy import AutoLkas
-from openpilot.nrdr.features.driver_policy.mads import PilotMainCruiseStartup
+from openpilot.nrdr.features.driver_policy.pilot_startup import PilotMainCruiseStartup
+from openpilot.selfdrive.car.lateral_gear import steering_gear_allowed
 from openpilot.nrdr.hooks import keep_lateral_active
 
 State = custom.ModularAssistiveDrivingSystem.ModularAssistiveDrivingSystemState
 ButtonType = structs.CarState.ButtonEvent.Type
 EventName = log.OnroadEvent.EventName
 EventNameSP = custom.OnroadEventSP.EventName
-GearShifter = structs.CarState.GearShifter
 SafetyModel = structs.CarParams.SafetyModel
 
 SET_SPEED_BUTTONS = (ButtonType.accelCruise, ButtonType.resumeCruise, ButtonType.decelCruise, ButtonType.setCruise)
@@ -75,6 +75,8 @@ class ModularAssistiveDrivingSystem:
     return False
 
   def should_silent_lkas_enable(self, CS: structs.CarState) -> bool:
+    if not steering_gear_allowed(CS.gearShifter):
+      return False
     if self.steering_mode_on_brake == MadsSteeringModeOnBrake.PAUSE and (CS.brakePressed or CS.regenBraking or self.pedal_pressed_non_gas_pressed(CS)):
       return False
 
@@ -123,6 +125,11 @@ class ModularAssistiveDrivingSystem:
       self.lateral_mismatch_counter += 1
 
   def update_events(self, CS: structs.CarState):
+    self.state_machine.gear = CS.gearShifter
+    if self.enabled and (self.state_machine.state == State.paused or not steering_gear_allowed(CS.gearShifter)) and any(
+      b.type == ButtonType.cancel and b.pressed for b in CS.buttonEvents
+    ):
+      self.events_sp.add(EventNameSP.lkasDisable)
     if not self.selfdrive.enabled and self.enabled and self.pilot_startup is None:
       if CS.standstill:
         if self.events.has(EventName.doorOpen) and not keep_lateral_active(EventName.doorOpen):
@@ -131,13 +138,6 @@ class ModularAssistiveDrivingSystem:
         if self.events.has(EventName.seatbeltNotLatched) and not keep_lateral_active(EventName.seatbeltNotLatched):
           self.replace_event(EventName.seatbeltNotLatched, EventNameSP.silentSeatbeltNotLatched)
           self.transition_paused_state()
-      if self.events.has(EventName.wrongGear) and not keep_lateral_active(EventName.wrongGear) and \
-          (CS.vEgo < 2.5 or CS.gearShifter == GearShifter.reverse):
-        self.replace_event(EventName.wrongGear, EventNameSP.silentWrongGear)
-        self.transition_paused_state()
-      if self.events.has(EventName.reverseGear):
-        self.replace_event(EventName.reverseGear, EventNameSP.silentReverseGear)
-        self.transition_paused_state()
       if self.events.has(EventName.brakeHold) and not keep_lateral_active(EventName.brakeHold):
         self.replace_event(EventName.brakeHold, EventNameSP.silentBrakeHold)
         self.transition_paused_state()

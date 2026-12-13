@@ -21,6 +21,7 @@ from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
 from openpilot.selfdrive.car.helpers import convert_carControlSP, convert_to_capnp
+from openpilot.selfdrive.car.lateral_gear import steering_gear_allowed
 
 from openpilot.sunnypilot.mads.helpers import set_alternative_experience, set_car_specific_params
 from openpilot.nrdr.params import HandcraftedLateralUnsafeStateError, consume_handcrafted_lateral_request
@@ -326,6 +327,13 @@ class Car:
       # send car controls over can
       now_nanos = self.can_log_mono_time if REPLAY else int(time.monotonic() * 1e9)
       model = self.sm['modelV2'] if self.sm.valid['modelV2'] else None
+      # The latest control packet (including joystick) can predate this gear sample.
+      if CC.latActive and not steering_gear_allowed(CS.gearShifter):
+        CC = CC.as_builder()
+        CC.latActive = False
+        CC.actuators.torque = 0.
+        CC.actuators.curvature = 0.
+        CC.actuators.steeringAngleDeg = CS.steeringAngleDeg
       self.last_actuators_output, can_sends = self.CI.apply(CC, convert_carControlSP(CC_SP), now_nanos, model)
       self.pm.send('sendcan', can_list_to_can_capnp(can_sends, msgtype='sendcan', valid=CS.canValid))
 

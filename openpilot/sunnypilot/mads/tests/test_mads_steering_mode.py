@@ -24,6 +24,7 @@ SafetyModel = structs.CarParams.SafetyModel
 
 def make_car_state(brake_pressed=False, regen_braking=False, standstill=False, v_ego=0.0):
   cs = structs.CarState()
+  cs.gearShifter = structs.CarState.GearShifter.drive
   cs.brakePressed = brake_pressed
   cs.regenBraking = regen_braking
   cs.standstill = standstill
@@ -203,7 +204,7 @@ class TestNrdrLateralOnlyEvents(OpenpilotTestCase):
     sd.events.add(event_name)
 
     cs = make_car_state(standstill=True)
-    cs.gearShifter = structs.CarState.GearShifter.park
+    cs.gearShifter = structs.CarState.GearShifter.manumatic
     mads.update_events(cs)
     mads.state_machine.update()
 
@@ -224,11 +225,16 @@ class TestNrdrLateralOnlyEvents(OpenpilotTestCase):
     mads.update_events(cs)
     mads.state_machine.update()
     assert mads.state_machine.state == State.paused
-    assert sd.events_sp.has(EventNameSP.silentReverseGear)
+    assert sd.events.has(EventName.reverseGear)  # longitudinal still sees the base event
 
     sd.events.clear()
     sd.events_sp.clear()
     cs.gearShifter = structs.CarState.GearShifter.park
+    mads.update_events(cs)
+    mads.state_machine.update()
+    assert mads.state_machine.state == State.paused
+
+    cs.gearShifter = structs.CarState.GearShifter.neutral
     mads.update_events(cs)
     mads.state_machine.update()
     assert mads.state_machine.state == State.enabled

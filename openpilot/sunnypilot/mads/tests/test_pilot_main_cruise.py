@@ -35,7 +35,7 @@ class Startup:
     with patch('openpilot.sunnypilot.mads.mads.Params', return_value=params):
       self.mads = ModularAssistiveDrivingSystem(self.sd)
 
-  def step(self, *, grant=True, eps=True, main=True, keys=(), events=(), sp=(), stale=False, standstill=True, **fields):
+  def step(self, *, grant=True, eps=True, main=True, keys=(), events=(), sp=(), stale=False, standstill=True, gear='drive', **fields):
     self.sd.events.clear()
     self.sd.events_sp.clear()
     self.sd.state_machine.current_alert_types.clear()
@@ -45,7 +45,7 @@ class Startup:
       self.sd.events_sp.add(name)
     self.panda.controlsAllowedLateral = grant
     cs = self.sd.CS_prev if stale else structs.CarState(
-      canValid=True, gearShifter="drive", standstill=standstill, cruiseState=dict(available=main), steerFaultTemporary=not eps,
+      canValid=True, gearShifter=gear, standstill=standstill, cruiseState=dict(available=main), steerFaultTemporary=not eps,
       buttonEvents=[dict(type=k, pressed=True) for k in keys], **fields)
     self.mads.update(cs)
     self.sd.CS_prev = cs
@@ -53,6 +53,19 @@ class Startup:
 
 
 OFF, WAIT, ON = (False, False), (True, False), (True, True)
+
+
+@pytest.mark.parametrize('gear', ['park', 'reverse', 'unknown'])
+def test_blocked_gear_is_armed_not_active_before_and_after_first_engagement(gear):
+  s = Startup()
+  events = [EventName.wrongGear] + ([EventName.reverseGear] if gear == 'reverse' else [])
+  assert s.step(gear=gear, events=events) == WAIT
+  assert s.step(gear='manumatic', events=[EventName.wrongGear]) == ON
+  assert s.step(gear=gear, events=events) == WAIT
+  assert s.step(gear='neutral', events=[EventName.wrongGear]) == ON
+  assert s.step(gear=gear, events=events) == WAIT
+  assert s.step(gear=gear, events=events, keys=['cancel']) == OFF
+  assert s.step(gear='drive') == OFF
 
 
 def test_recorded_startup_order_without_driver_cancel():

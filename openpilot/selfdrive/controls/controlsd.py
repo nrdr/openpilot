@@ -19,6 +19,7 @@ from openpilot.selfdrive.controls.lib.latcontrol_angle import LatControlAngle, S
 from openpilot.selfdrive.controls.lib.latcontrol_curvature import LatControlCurvature
 from openpilot.selfdrive.controls.lib.latcontrol_torque import LatControlTorque
 from openpilot.selfdrive.controls.lib.longcontrol import LongControl
+from openpilot.selfdrive.car.lateral_gear import steering_gear_allowed
 from openpilot.selfdrive.modeld.modeld import LAT_SMOOTH_SECONDS
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose, gate_calibrated_pose_angular_velocity
 
@@ -111,7 +112,7 @@ class Controls(ControlsExt):
     # Resolve activity before capturing one live settings snapshot for this frame.
     standstill = abs(CS.vEgo) <= max(self.CP.minSteerSpeed, 0.3) or CS.standstill
     requested_lat_active = self.get_lat_active(self.sm)
-    lat_active = requested_lat_active and not CS.steerFaultTemporary and not CS.steerFaultPermanent and \
+    lat_active = requested_lat_active and steering_gear_allowed(CS.gearShifter) and not CS.steerFaultTemporary and not CS.steerFaultPermanent and \
                  (not standstill or self.CP.steerAtStandstill)
 
     # Update VehicleModel
