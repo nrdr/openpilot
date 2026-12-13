@@ -96,7 +96,7 @@ This is an offline candidate plan, not a claim that the proposed firmware strate
 
 - Roen speed breakpoints: `[0, 5, 20]` m/s. Planner positive limits: `[4, 4, 2]` m/s²; Nidec controller maximum curve: `[4, 4, 3]` m/s²; turn threshold 1.3; pedal multiplier forced to 1.0. These are provenance, not recommended new personality values. Sources: `features/longitudinal/longitudinal_planner.py`, `longcontrol.py`, and opendbc `sunnypilot/car/honda/gas_interceptor.py`.
 - Dashboard families reported by the user: 2018-generation Accord, 2019-generation Pilot, latest Insight generation, 2019-generation Ridgeline, and 2019-generation Odyssey. Exact fingerprint coverage still needs confirming, not a blanket model-year rule.
-- Reported Pilot symptom: displayed cruise set speed jumps from 61 to 63 mph on one press. User explicitly deferred diagnosis/fix until additional Pilot logs are available. It could involve button increments, units, or display rounding; the cause is not established. Current `NrdrHondaDashVariantB` is unused at runtime.
+- At the time of this plan, the Pilot's reported 61→63 mph dash jump was deferred pending logs. The [December 13 Type 2 sweep and display correction](honda_type2_cruise_display.md) supersede that deferral. The old `NrdrHondaDashVariantB` toggle remains unused.
 
 ## Verification
 
