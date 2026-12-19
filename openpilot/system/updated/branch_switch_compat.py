@@ -38,7 +38,9 @@ CASNYC_LAZY_PREFIX = """  # sunnypilot branch-switch-compat: lazy casync import
 
 
 def agnos_version_tuple(version: str) -> tuple[int, ...]:
-  return tuple(int(part) for part in version.split("."))
+  # Legacy layout compatibility depends on the OS base, not the fork's build suffix.
+  base = version.partition("-")[0]
+  return tuple(int(part) for part in base.split("."))
 
 
 def is_agnos_downgrade(current: str, target: str) -> bool:
