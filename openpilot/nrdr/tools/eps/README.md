@@ -47,14 +47,19 @@ firmware identity, or suitability for flashing. A raw dump is not an RWD update.
 ## Guided flash (recommended)
 
 `flash.py` walks the whole thing for you: reads the car's current EPS firmware
-and searches a catalog of ten torque images, the Civic TEG-A010 and Clarity
-TRW-A020 Angle-ATM 0x15 images, and thirteen stock images. It lists only choices
+and searches a catalog of nine torque images, three Angle-ATM images (Civic
+TEG-A010 and Pilot TG7-A060 0x15, Clarity TRW-A020 0x16) and thirteen stock images. It lists only choices
 compatible with the detected EPS (with checksum status), lets you pick one,
 auto-detects the EPS CAN bus via a live UDS probe of the selected image's address
 (asks if more than one bus responds), offers a dry run, and only flashes after
 you confirm. If nothing matches your EPS (or the car isn't fingerprinted yet),
 it asks before listing all curated choices. Nested category paths are shown so
 similar filenames cannot be mistaken for one another.
+
+Clarity angle builds 0x15 and 0x16 are recognized at runtime. Only 0x16 and
+the original stock option are in the guided catalog. The stock header does
+not list `39990+TRW+A020`, so that ID shows only 0x16. Loose Clarity downloads
+are excluded. A matching software ID alone does not identify the installed build.
 
 Legacy/testing images, the T6Z offline reference, TVA x31 files, the
 extensionless Pilot WIP, and raw binaries are intentionally absent from the
