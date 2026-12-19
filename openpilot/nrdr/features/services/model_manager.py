@@ -64,7 +64,10 @@ def get_model_repair_candidate(saved, available_models):
     hashes = [artifact.downloadUri.sha256, *(chunk.sha256 for chunk in artifact.chunks)]
     if any(len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest.lower()) for digest in hashes):
       return None
-  if (saved.tinygradRef == TINYGRAD_RUNTIME_REF or target.tinygradRef in PLAIN_ARTIFACT_REFS) and _artifact_identity(saved) == _artifact_identity(target):
+  # Matching bytes alone cannot make an unknown saved compiler admissible.
+  saved_compiler = getattr(saved, "tinygradRef", "")
+  both_portable = saved_compiler in PLAIN_ARTIFACT_REFS and target.tinygradRef in PLAIN_ARTIFACT_REFS
+  if (saved_compiler == TINYGRAD_RUNTIME_REF or both_portable) and _artifact_identity(saved) == _artifact_identity(target):
     return None
   return target
 
