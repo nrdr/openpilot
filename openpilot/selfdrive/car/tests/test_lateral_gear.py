@@ -5,7 +5,7 @@ import pytest
 
 from opendbc.car import structs
 from opendbc.car.honda.values import CAR
-from opendbc.sunnypilot.car.honda.tests.meps_helpers import DRIVE, STANDBY, make, ready
+from opendbc.sunnypilot.car.honda.tests.meps_helpers import DRIVE, FLEET, STANDBY, make, ready
 from opendbc.car.honda.hondacan import create_lkas_hud
 from opendbc.can.packer import CANPacker
 from openpilot.cereal import custom, log
@@ -44,7 +44,7 @@ def test_selector_at_car_interface_with_stale_active_command(gear):
   assert msg[1][1] & 0x40
 
 
-@pytest.mark.parametrize('platform,version', [(CAR.HONDA_PILOT, b'39990+TG7+A060\x00\x00'), (CAR.HONDA_CLARITY, None)])
+@pytest.mark.parametrize('platform,version', [(platform, None) for platform in FLEET] + [(CAR.HONDA_PILOT, b'39990+TG7+A060\x00\x00')])
 @pytest.mark.parametrize('gear,speed', [('park', 0.), ('reverse', 0.), ('reverse', 0.088)])
 def test_active_honda_keeps_sending_standby_in_gear(platform, version, gear, speed):
   ci = make(platform, version=version)

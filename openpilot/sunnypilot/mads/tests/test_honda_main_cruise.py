@@ -6,7 +6,12 @@ import pytest
 
 from openpilot.cereal import log
 from opendbc.car import structs
+from opendbc.car.honda.values import CAR
+from opendbc.sunnypilot.car.honda.tests.meps_helpers import FLEET, make
+from openpilot.nrdr.hooks import filter_car_events
+from openpilot.selfdrive.car.car_events import CarEvents
 from openpilot.selfdrive.selfdrived.events import ET, Events
+from openpilot.selfdrive.selfdrived.state import StateMachine
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 from openpilot.sunnypilot.mads.helpers import MadsSteeringModeOnBrake as Brake
 from openpilot.sunnypilot.mads.mads import EventName, EventNameSP, ModularAssistiveDrivingSystem, State
@@ -21,21 +26,25 @@ class PandaInput(dict):
 
 
 class Startup:
-  def __init__(self, fingerprint="HONDA_PILOT", control="angle", toggle=True, brake=Brake.REMAIN_ACTIVE):
-    cp = structs.CarParams(carFingerprint=fingerprint, brand="honda", steerControlType=control, alternativeExperience=1024,
-                          safetyConfigs=[dict(safetyModel="hondaNidec", safetyParam=4)])
-    self.panda = log.PandaState.new_message(safetyModel="hondaNidec", safetyParam=4, alternativeExperience=1024)
+  def __init__(self, *, cp=None, brand="honda", control="angle", toggle=True, brake=Brake.REMAIN_ACTIVE):
+    self.car_events = CarEvents(cp) if cp is not None else None
+    if cp is None:
+      cp = structs.CarParams(brand=brand, steerControlType=control, alternativeExperience=1024,
+                            safetyConfigs=[dict(safetyModel="hondaNidec", safetyParam=4)])
+    config = cp.safetyConfigs[0]
+    self.panda = log.PandaState.new_message(safetyModel=config.safetyModel, safetyParam=config.safetyParam,
+                                            alternativeExperience=cp.alternativeExperience)
     self.inputs = PandaInput(pandaStates=[self.panda])
     params = Mock()
     params.get_bool.side_effect = lambda k: k == 'Mads' or (toggle and k == 'MadsMainCruiseAllowed')
     params.get.return_value = brake
     self.sd = SimpleNamespace(CP=cp, CP_SP=structs.CarParamsSP(), params=params, sm=self.inputs, enabled=False,
                               CS_prev=structs.CarState(), events=Events(), events_sp=EventsSP(), initialized=True,
-                              state_machine=SimpleNamespace(current_alert_types=[], soft_disable_timer=0))
+                              state_machine=StateMachine())
     with patch('openpilot.sunnypilot.mads.mads.Params', return_value=params):
       self.mads = ModularAssistiveDrivingSystem(self.sd)
 
-  def step(self, *, grant=True, eps=True, main=True, keys=(), events=(), sp=(), stale=False, standstill=True, gear='drive', **fields):
+  def step(self, *, grant=True, eps=True, main=True, acc=False, keys=(), events=(), sp=(), stale=False, standstill=True, gear='drive', **fields):
     self.sd.events.clear()
     self.sd.events_sp.clear()
     self.sd.state_machine.current_alert_types.clear()
@@ -45,8 +54,11 @@ class Startup:
       self.sd.events_sp.add(name)
     self.panda.controlsAllowedLateral = grant
     cs = self.sd.CS_prev if stale else structs.CarState(
-      canValid=True, gearShifter=gear, standstill=standstill, cruiseState=dict(available=main), steerFaultTemporary=not eps,
+      canValid=True, gearShifter=gear, standstill=standstill, cruiseState=dict(available=main, enabled=acc), steerFaultTemporary=not eps,
       buttonEvents=[dict(type=k, pressed=True) for k in keys], **fields)
+    if self.car_events is not None:
+      self.sd.events.add_from_msg(filter_car_events(self.car_events.update(cs, self.sd.CS_prev, structs.CarControl()).to_msg()))
+      self.sd.enabled, self.sd.active = self.sd.state_machine.update(self.sd.events)
     self.mads.update(cs)
     self.sd.CS_prev = cs
     return self.mads.enabled, self.mads.active
@@ -81,7 +93,7 @@ def test_recorded_startup_order_without_driver_cancel():
   assert ET.WARNING in s.sd.state_machine.current_alert_types
   assert s.step() == ON
   assert s.sd.events_sp.names.count(EventNameSP.lkasEnable) == 1
-  assert s.mads.pilot_startup is None
+  assert s.mads.main_cruise_startup is None
   assert s.step() == ON
   assert not s.sd.events_sp.has(EventNameSP.lkasEnable)
   assert s.step(keys=['lkas']) == OFF
@@ -230,7 +242,65 @@ def test_turning_setting_off_cancels_pending_and_leaves_manual_lkas():
   assert s.step(keys=['lkas']) == ON
 
 
-@pytest.mark.parametrize('kwargs', [dict(control='torque'), dict(fingerprint='HONDA_CLARITY'), dict(toggle=False)])
+@pytest.mark.parametrize('kwargs', [dict(control='torque'), dict(brand='toyota'), dict(toggle=False)])
 def test_other_configurations_keep_existing_policy(kwargs):
   s = Startup(**kwargs)
-  assert s.mads.pilot_startup is None
+  assert s.mads.main_cruise_startup is None
+
+
+@pytest.mark.parametrize('platform', FLEET)
+def test_honda_angle_startup_with_car_events(platform):
+  s = Startup(cp=make(platform).CP)
+  assert s.mads.main_cruise_startup is not None
+  assert s.step(gear='park', grant=False, eps=False) == OFF
+  assert s.step(gear='park') == WAIT
+  assert s.step(gear='reverse') == WAIT
+  assert s.step(eps=False) == WAIT
+  assert s.step() == ON
+  assert not s.sd.enabled
+  assert s.step(main=False) == OFF
+
+
+@pytest.mark.parametrize('platform', [CAR.HONDA_CLARITY, CAR.HONDA_CIVIC_BOSCH])
+@pytest.mark.parametrize('reason', ['acc_drop', 'acc_fault', 'moving', 'creeping', 'wrong_panda'])
+def test_honda_angle_startup_interruptions(platform, reason):
+  s = Startup(cp=make(platform).CP)
+  assert s.step(gear='park') == WAIT
+  if reason == 'acc_drop':
+    assert s.step(acc=True, eps=False) == WAIT
+    assert s.sd.enabled
+    assert s.step() == OFF
+    assert s.sd.events.has(EventName.speedTooLow)
+    assert ET.IMMEDIATE_DISABLE in s.sd.state_machine.current_alert_types
+    assert not s.sd.enabled
+  elif reason == 'acc_fault':
+    assert s.step(accFaulted=True) == OFF
+    assert s.sd.events.has(EventName.accFaulted)
+  elif reason == 'moving':
+    assert s.step(standstill=False, vEgo=12.) == OFF
+    assert s.sd.events.has(EventName.cruiseDisabled)
+  elif reason == 'creeping':
+    assert s.step(standstill=False, vEgo=.088) == OFF
+    assert s.sd.events.has(EventName.speedTooLow)
+  elif reason == 'wrong_panda':
+    expected = s.sd.CP.safetyConfigs[0].safetyModel
+    s.panda.safetyModel = 'hondaBosch' if expected == 'hondaNidec' else 'hondaNidec'
+    assert s.step() == OFF
+    s.panda.safetyModel = expected
+  assert s.step() == OFF
+
+
+@pytest.mark.parametrize('key', ['cancel', 'lkas', 'main_off'])
+def test_parked_cancel_with_idle_acc_is_not_an_acc_dropout(key):
+  s = Startup(cp=make(CAR.HONDA_CIVIC_BOSCH).CP)
+  assert s.step(gear='park') == WAIT
+  main = key != 'main_off'
+  assert s.step(gear='park', main=main, keys=[key] if main else []) == OFF
+  assert ET.IMMEDIATE_DISABLE not in s.sd.state_machine.current_alert_types
+  assert s.step(main=main) == OFF
+
+
+def test_matching_non_honda_safety_does_not_grant_steering():
+  s = Startup()
+  s.sd.CP.safetyConfigs[0].safetyModel = s.panda.safetyModel = 'elm327'
+  assert s.step() == OFF

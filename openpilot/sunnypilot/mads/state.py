@@ -60,7 +60,7 @@ class StateMachine:
     base_event = any(event_name in GEARS_ALLOW_PAUSED and not self.lateral_only_event(event_name) for event_name in self._events.names)
     return bool(base_event or self._events_sp.contains_in_list(GEARS_ALLOW_PAUSED_SILENT))
 
-  def update_pilot_startup(self, startup, eps_waiting: bool, can_resume: bool):
+  def update_main_cruise_startup(self, startup, eps_waiting: bool, can_resume: bool):
     # Only these startup checks may clear without a fresh driver request. Other
     # no-entry/disable events (e.g. DM lockout or invalid sensors) fail closed.
     startup_checks = (EventName.driverMonitoringFault, EventName.locationdTemporaryError, EventName.steerTempUnavailable)

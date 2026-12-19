@@ -1,12 +1,14 @@
-"""Pilot startup receive boundary, with the real MADS transition and a timed FIFO."""
+"""Honda angle startup receive boundary, with the real MADS transition and a timed FIFO."""
 from unittest.mock import patch
 
 import pytest
 
 from opendbc.car import structs
+from opendbc.car.honda.values import CAR
+from opendbc.sunnypilot.car.honda.tests.meps_helpers import make
 from openpilot.cereal import messaging
 from openpilot.selfdrive.selfdrived.selfdrived import SelfdriveD
-from openpilot.sunnypilot.mads.tests.test_pilot_main_cruise import Startup, OFF, WAIT, ON
+from openpilot.sunnypilot.mads.tests.test_honda_main_cruise import Startup, OFF, WAIT, ON
 
 
 def parked_sample(main=True, key=None):
@@ -36,8 +38,9 @@ def read_at(s, packet, arrival_ms):
 @pytest.mark.parametrize('main,key,expected', [(True, None, WAIT), (False, None, OFF),
                                                (True, 'lkas', OFF), (True, 'cancel', OFF)])
 @pytest.mark.parametrize('arrival', [8., 34.4])
-def test_parked_gap_and_first_real_input(main, key, expected, arrival):
-  s = Startup()
+@pytest.mark.parametrize('platform', [CAR.HONDA_PILOT, CAR.HONDA_CLARITY, CAR.HONDA_CIVIC_BOSCH])
+def test_parked_gap_and_first_real_input(main, key, expected, arrival, platform):
+  s = Startup(cp=make(platform).CP)
   assert s.step(gear='park') == WAIT
   cs, times = read_at(s, parked_sample(main, key), arrival)
   assert times == ([arrival] if arrival < 20. else [20., arrival])
@@ -60,9 +63,10 @@ def test_second_timeout_keeps_existing_fail_closed_behavior():
   assert s.step() == OFF
 
 
-@pytest.mark.parametrize('condition', ['active', 'not_park', 'moving', 'acc_on', 'toggle_off', 'other_car', 'not_armed'])
-def test_no_extended_receive_outside_parked_pilot_startup(condition):
-  s = Startup(toggle=condition != 'toggle_off', fingerprint='HONDA_CLARITY' if condition == 'other_car' else 'HONDA_PILOT')
+@pytest.mark.parametrize('condition', ['active', 'not_park', 'moving', 'acc_on', 'toggle_off', 'other_brand', 'torque', 'not_armed'])
+def test_no_extended_receive_outside_parked_honda_angle_startup(condition):
+  s = Startup(toggle=condition != 'toggle_off', brand='toyota' if condition == 'other_brand' else 'honda',
+              control='torque' if condition == 'torque' else 'angle')
   s.step(gear='drive' if condition in ('active', 'not_park') else 'park', eps=condition != 'not_park',
          grant=condition != 'not_armed', standstill=condition != 'moving')
   s.sd.enabled = condition == 'acc_on'
