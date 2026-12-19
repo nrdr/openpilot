@@ -119,15 +119,20 @@ def test_first_run_waits_on_legacy_catalog_and_keeps_stock_until_a_compatible_do
 
 
 @pytest.mark.parametrize('compiler_ref', sorted(PLAIN_ARTIFACT_REFS))
-def test_portable_upgrade_keeps_model_identity_and_does_not_replace_identical_bytes(compiler_ref):
+@pytest.mark.parametrize('saved_compiler,needs_repair', [
+  ('', True), ('old-compiler', True), (TINYGRAD_RUNTIME_REF, False),
+  *((ref, False) for ref in sorted(PLAIN_ARTIFACT_REFS)),
+])
+def test_portable_upgrade_checks_saved_compiler_even_for_identical_bytes(compiler_ref, saved_compiler, needs_repair):
   from openpilot.nrdr.features.services.model_manager import get_model_repair_candidate
   raw = saved_pop()
   raw['models'] = [{'type': 'chunked', 'artifact': {'fileName': 'model.pkl', 'downloadUri': {
     'uri': 'https://example.invalid/model.pkl', 'sha256': 'a' * 64}}}]
-  saved = custom.ModelManagerSP.ModelBundle(**raw)
+  saved = custom.ModelManagerSP.ModelBundle(**dict(raw, tinygradRef=saved_compiler))
   target = custom.ModelManagerSP.ModelBundle(**dict(raw, tinygradRef=compiler_ref))
   before = saved.to_dict()
-  assert get_model_repair_candidate(saved, [target]) is None
+  assert get_model_repair_candidate(saved, [target]) is (target if needs_repair else None)
+  assert saved.to_dict() == before
   target.models[0].artifact.downloadUri.sha256 = 'b' * 64
   assert get_model_repair_candidate(saved, [target]) is target
   assert saved.to_dict() == before

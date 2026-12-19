@@ -324,7 +324,7 @@ progress_nodes = get_scons_nodes(env.arg2nodes(BUILD_TARGETS or [Dir('.')], env.
 progress_total = max(1, len(progress_nodes))
 
 from openpilot.common.scons_cache import recover_object_targets  # noqa: E402
-recover_object_targets(build_product_nodes)
+recover_object_targets(progress_nodes)
 
 def progress_function(node):
   if node not in progress_nodes:

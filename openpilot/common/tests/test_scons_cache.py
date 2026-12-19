@@ -1,20 +1,47 @@
-"""Run the real SCons scheduler/cache against small generated targets."""
+"""Check SCons cache registration and recovery of small generated targets."""
 import os
 from pathlib import Path
 import subprocess
 import sys
 import textwrap
+from unittest.mock import Mock
 
 import pytest
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+def recovery_setup():
+  # Use the project's actual default-target graph walk and recovery registration.
+  return (ROOT / 'SConstruct').read_text(encoding='utf-8').split('# progress output\n')[1].split('def progress_function(')[0]
+
+
+def test_recovery_receives_the_progress_graph(monkeypatch):
+  # Execute the setup without running SCons or building any targets.
+  class Directory(Mock):
+    pass
+
+  env, scons, cache = Mock(), Mock(), Mock()
+  monkeypatch.setitem(sys.modules, 'openpilot.common.scons_cache', cache)
+  scons.Node.FS.Dir = Directory
+  root, obj = Directory(), Mock()
+  env.arg2nodes.return_value = [root]
+  for node, children in ((root, [obj]), (obj, [])):
+    node.disambiguate.return_value = node
+    node.prerequisites = []
+    node.children.return_value = children
+
+  exec(recovery_setup(), {'env': env, 'SCons': scons, 'BUILD_TARGETS': [], 'Dir': lambda _: root})
+  cache.recover_object_targets.assert_called_once_with({root, obj})
+  root.children.assert_called_once_with(scan=True)
+  obj.children.assert_called_once_with(scan=False)
 
 
 @pytest.fixture
 def build(tmp_path):
-  root = Path(__file__).resolve().parents[3]
-  # Use the project's actual default-target graph walk and recovery registration.
-  graph = (root / 'SConstruct').read_text(encoding='utf-8').split('# progress output\n')[1].split('def progress_function(')[0]
   (tmp_path / 'seed').write_text('first')
   (tmp_path / 'SConstruct').write_text(textwrap.dedent("""
+    import SCons.Node.FS
     from pathlib import Path
     CacheDir('cache')
     def produce(target, source, env):
@@ -26,10 +53,10 @@ def build(tmp_path):
     targets = [e.Command(name, 'seed', produce)[0] for e, name in
                [(env, 'one.o'), (Environment(tools=[]), 'two.os'), (env, 'marker')]]
     Default(targets)
-  """) + graph, encoding='utf-8')
+  """) + recovery_setup(), encoding='utf-8')
 
   def run(*args, expect_error=None):
-    env = {**os.environ, 'PYTHONPATH': os.pathsep.join((str(root), os.environ.get('PYTHONPATH', '')))}
+    env = {**os.environ, 'PYTHONPATH': os.pathsep.join((str(ROOT), os.environ.get('PYTHONPATH', '')))}
     result = subprocess.run([sys.executable, '-m', 'SCons', '-Q', *args], cwd=tmp_path, env=env,
                             text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if expect_error is None:
