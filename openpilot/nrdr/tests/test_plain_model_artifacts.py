@@ -53,7 +53,8 @@ def test_round_trip_weights_reference_cache_and_changed_inputs(tmp_path):
   assert plain.cache_is_fresh(path)
   assert os.path.getsize(path + '.cache') < os.path.getsize(path) + 8192
   for cached in (False, True):
-    with patch.object(plain, 'PlainJit', side_effect=AssertionError('expected cached graph')) if cached else patch.object(plain, 'PlainJit', wraps=plain.PlainJit):
+    expected = {'side_effect': AssertionError('expected cached graph')} if cached else {'wraps': plain.PlainJit}
+    with patch.object(helpers, 'PlainJit', **expected):
       run = plain.load_model(path, cache=cached)['run_policy']
     for value in (np.zeros((1, 4)), np.full((1, 4), 2)):
       np.testing.assert_allclose(run(x=tensor(value)).numpy(), value @ weights.numpy() + 1, atol=1e-5)

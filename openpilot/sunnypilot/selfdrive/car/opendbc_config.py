@@ -28,6 +28,8 @@ class SunnypilotCarParamKey(StrEnum):
   TESLA_MADS_SCREEN_BUTTON = "TeslaMadsScreenButton"
   TOYOTA_ENFORCE_STOCK_LONGITUDINAL = "ToyotaEnforceStockLongitudinal"
   TOYOTA_STOP_AND_GO_HACK = "ToyotaStopAndGoHack"
+  TOYOTA_ENHANCED_BSM = "ToyotaEnhancedBsm"
+  TOYOTA_TSS2_SMOOTH = "ToyotaTSS2Smooth"
 
 
 _UNKNOWN = object()
@@ -108,6 +110,8 @@ def build_sunnypilot_car_config(params, *, start_worker: bool = True,
         _read_param(params, SunnypilotCarParamKey.TOYOTA_ENFORCE_STOCK_LONGITUDINAL),
       ),
       stop_and_go_hack=_bool_value(_read_param(params, SunnypilotCarParamKey.TOYOTA_STOP_AND_GO_HACK)),
+      enhanced_bsm=_bool_value(_read_param(params, SunnypilotCarParamKey.TOYOTA_ENHANCED_BSM)),
+      tss2_smooth=_bool_value(_read_param(params, SunnypilotCarParamKey.TOYOTA_TSS2_SMOOTH)),
     ),
   )
 

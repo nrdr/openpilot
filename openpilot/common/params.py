@@ -79,6 +79,7 @@ params_get_path = _bind("params_get_path", [ParamsHandle, ctypes.c_char_p, ctype
 params_keys_size = _bind("params_keys_size", [ParamsHandle], ctypes.c_size_t)
 params_key_at = _bind("params_key_at", [ParamsHandle, ctypes.c_size_t], ParamsBuffer)
 params_key_has_flag_at = _bind("params_key_has_flag_at", [ParamsHandle, ctypes.c_size_t, ctypes.c_uint32], ctypes.c_bool)
+params_keys_by_flag = _bind("params_keys_by_flag", [ParamsHandle, ctypes.c_uint32, ctypes.POINTER(ParamsBuffer), ctypes.c_size_t], ctypes.c_size_t)
 
 PYTHON_2_CPP = {
   (str, ParamKeyType.STRING): lambda v: v,
@@ -210,12 +211,12 @@ class Params:
     return ParamKeyType(params_get_key_type(self.p, self.check_key(key)))
 
   def all_keys(self, flag=ParamKeyFlag.ALL):
-    keys = []
-    for i in range(params_keys_size(self.p)):
-      if params_key_has_flag_at(self.p, i, int(flag)):
-        # params_key_at returns handle-owned storage, so copy it before the next native call.
-        keys.append(_copy_string(params_key_at(self.p, i)))
-    return keys
+    max_keys = params_keys_size(self.p)
+    if max_keys == 0:
+      return []
+    buf = (ParamsBuffer * max_keys)()
+    count = params_keys_by_flag(self.p, int(flag), buf, max_keys)
+    return [_copy_string(buf[i]) for i in range(min(count, max_keys))]
 
   def get_default_value(self, key):
     k = self.check_key(key)

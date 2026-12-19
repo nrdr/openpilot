@@ -41,9 +41,9 @@ def test_native_enums_and_hook_vehicle_admission():
 @pytest.mark.parametrize('speed', (10.0, 25.0, 35.0))
 @pytest.mark.parametrize('roll', (-0.06, 0.0, 0.06))
 def test_native_vehicle_model_preserves_feedback_and_shapes_selected_geometry(mode, hybrid, speed, roll):
-  cp = car.CarParams.new_message(mass=1840, rotationalInertia=3000, wheelbase=2.75,
-                               centerToFront=1.08, steerRatioRear=0, steerRatio=19 if mode == 1 else 16.5,
-                               tireStiffnessFront=200000, tireStiffnessRear=200000)
+  cp = car.CarParams.new_message(rotationalInertiaPerMass=3000 / 1840, wheelbase=2.75,
+                               centerToFront=1.08, steerRatio=19 if mode == 1 else 16.5,
+                               tireStiffnessFrontPerMass=200000 / 1840, tireStiffnessRearPerMass=200000 / 1840)
   vm = NativeVehicleModel(cp)
   selected = selection(mode, hybrid)
   for angle in (-30, -27.5, 0, 27.5, 30):

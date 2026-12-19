@@ -17,7 +17,8 @@ class TestSoundd(OpenpilotTestCase):
 
     critical_alerts = {
       AudibleAlert.warningSoft,
-      AudibleAlert.warningImmediate,
+      AudibleAlert.warningImmediateSystem,
+      AudibleAlert.warningImmediateUser,
       AudibleAlert.promptDistracted,
       AudibleAlert.promptRepeat,
     }

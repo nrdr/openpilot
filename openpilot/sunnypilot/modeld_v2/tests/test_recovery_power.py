@@ -17,7 +17,7 @@ class MockStruct:
 
 
 class TestRecoveryPower(OpenpilotTestCase):
-  def test_recovery_power_scaling(self):
+  def test_recovery_power_scaling(self, monkeypatch):
     state: Any = MockStruct(
       PLANPLUS_CONTROL=0.75,
       LONG_SMOOTH_SECONDS=0.3,
@@ -35,12 +35,13 @@ class TestRecoveryPower(OpenpilotTestCase):
       recorded_vel.append(plan_vel.copy())
       return 0.0
 
-    def mock_curvature(output, plan, vego, lat_action_t, mlsim):
+    def mock_curvature(output, plan, vego, lat_action_t, mlsim, *, ptm_controller):
+      assert not ptm_controller
       recorded_curv_plans.append(plan.copy())
       return 0.0
 
-    modeld.get_accel_from_plan = mock_accel  # ty: ignore[invalid-assignment]
-    modeld.get_curvature_from_output = mock_curvature  # ty: ignore[invalid-assignment]
+    monkeypatch.setattr(modeld, 'get_accel_from_plan', mock_accel)
+    monkeypatch.setattr(modeld, 'get_curvature_from_output', mock_curvature)
     plan = np.random.default_rng(0).random((1, 100, 15)).astype(np.float32)
     planplus = np.random.default_rng(1).random((1, 100, 15)).astype(np.float32)
     merged_plan = plan + planplus

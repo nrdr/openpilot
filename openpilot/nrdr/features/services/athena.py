@@ -232,7 +232,7 @@ def _start_stream(sdp: str | None = None, enabled: bool = True) -> dict:
   with car.CarParams.from_bytes(cp_bytes) as CP:
     if CP.notCar:
       services.append("testJoystick")
-  body = StreamRequestBody(sdp, "wideRoad", True, services, ["carState", "deviceState"])
+  body = StreamRequestBody(sdp, ["wideRoad"], True, services, ["carState", "deviceState"])
   started = False
   params.put_bool("IsLiveStreaming", True, block=True)
   try:

@@ -1,5 +1,5 @@
 from collections.abc import Callable
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.common.params import Params
 from openpilot.system.ui.lib.multilang import tr

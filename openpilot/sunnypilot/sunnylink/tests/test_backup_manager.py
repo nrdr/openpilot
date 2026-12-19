@@ -71,6 +71,13 @@ class TestBackupManagerSP(unittest.TestCase):
     self.assertIs(self.params.get("IsMetric"), True)
     self.assertEqual(self.params.get("DongleId"), "original-device-id")
 
+  def test_restore_respects_device_monitoring_lock(self) -> None:
+    self.params.put_bool("AlwaysOnDMLock", True, block=True)
+    self.params.put_bool("AlwaysOnDM", True, block=True)
+    with patch.object(sunnylink_utils, "Params", return_value=self.params):
+      self.manager._apply_config({"alwaysondm": base64.b64encode(b"False").decode()})
+    self.assertTrue(self.params.get_bool("AlwaysOnDM"))
+
 
 if __name__ == "__main__":
   unittest.main()

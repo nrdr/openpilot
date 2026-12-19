@@ -9,6 +9,7 @@ from openpilot.cereal import messaging, custom
 from opendbc.car import structs
 from openpilot.common.constants import CV
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
+from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
 from openpilot.sunnypilot.selfdrive.controls.lib.accel_boost import AccelBoostSP
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_alerts_helper import E2EAlertsHelper
 from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.smart_cruise_control import SmartCruiseControl
@@ -16,13 +17,25 @@ from openpilot.nrdr.features.driver_policy.speed_limit_assist import NrdrSpeedLi
 from openpilot.nrdr.features.longitudinal.policy import mvl_longitudinal_enabled, nrdr_longitudinal_enabled
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_resolver import SpeedLimitResolver
+from openpilot.sunnypilot.selfdrive.controls.lib.stop_hold import StopHold
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 from openpilot.sunnypilot.models.helpers import get_active_bundle
 
 LongitudinalPlanSource = custom.LongitudinalPlanSP.LongitudinalPlanSource
 
 
+class NoCurveSpeed:
+  def reset(self):
+    pass
+
+  def update(self, model, roll) -> float:
+    return 0.0
+
+
 class LongitudinalPlannerSP:
+  dt: float
+  stop_hold = None  # MVL retains its own immediate ACC/Experimental stop arbitration.
+
   def __init__(self, CP: structs.CarParams, CP_SP: structs.CarParamsSP, mpc):
     self.mvl_enabled = mvl_longitudinal_enabled(CP)
     # Speed-target policy is independent of MVL's controller/tuning ownership.
@@ -39,7 +52,17 @@ class LongitudinalPlannerSP:
     self.generation = None
     self.accel_boost_sp = AccelBoostSP()
     if not self.mvl_enabled:
+      self.stop_hold = StopHold()
       self.generation = int(model_bundle.generation) if (model_bundle := get_active_bundle()) else None
+
+  # Debounce the final decision once per frame, including any Bosch-A stop-gap adjustment.
+  @property
+  def output_should_stop(self) -> bool:
+    return self._output_should_stop
+
+  @output_should_stop.setter
+  def output_should_stop(self, should_stop: bool) -> None:
+    self._output_should_stop = self.stop_hold.update(should_stop) if self.stop_hold is not None else should_stop
 
   def update_targets(self, sm: messaging.SubMaster, v_ego: float, a_ego: float, v_cruise: float) -> tuple[float, float]:
     CS = sm['carState']
@@ -73,6 +96,12 @@ class LongitudinalPlannerSP:
     self.source = min(targets, key=lambda k: targets[k][0])
     self.output_v_target, self.output_a_target = targets[self.source]
     return self.output_v_target, self.output_a_target
+
+  def _update_curve_speed(self) -> None:
+    # with Smart Cruise Control vision on, curve slowdown is its job, not upstream's e2e curve offset
+    scc_curves = self.scc.vision.enabled and self.openpilot_longitudinal
+    if scc_curves != isinstance(self.curve_speed, NoCurveSpeed):
+      self.curve_speed = NoCurveSpeed() if scc_curves else CurveSpeed(self.dt)
 
   def update(self, sm: messaging.SubMaster) -> None:
     self.accel_boost_sp.update_params()

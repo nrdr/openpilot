@@ -9,7 +9,6 @@ from opendbc.car.honda.tests.test_civic_pcm import interface
 from openpilot.nrdr.features.longitudinal.civic_pcm import pcm_reference, pcm_coast_eligible
 from openpilot.cereal import custom
 from openpilot.cereal import log
-from openpilot.selfdrive.car.helpers import convert_carControlSP
 
 
 @pytest.mark.parametrize('car,interceptor', [(CAR.HONDA_CLARITY, False), (CAR.HONDA_CLARITY, True),
@@ -54,19 +53,18 @@ def test_experimental_ceiling_change_reaches_host_accel_output_without_retuning(
 
 
 @pytest.mark.parametrize('speed', [0.0, 20.0, 100.0])
-def test_reference_survives_capnp_and_card_conversion(speed):
+def test_reference_survives_capnp_reader_handoff(speed):
   ci, _ = interface()
   enabled, target, stamp = pcm_reference(ci.CP, ci.CP_SP, [speed], 10_000_000_000, True)
   message = custom.CarControlSP.new_message(civicPcmEnabled=enabled, civicPcmReferenceSpeed=target,
                                             civicPcmReferenceMonoTime=stamp,
                                             civicPcmCoastEligible=True, civicPcmCruiseSpeed=20.0)
   with custom.CarControlSP.from_bytes(message.to_bytes()) as reader:
-    converted = convert_carControlSP(reader)
-  assert converted.civicPcmEnabled
-  assert converted.civicPcmReferenceSpeed == speed
-  assert converted.civicPcmReferenceMonoTime == stamp
-  assert converted.civicPcmCoastEligible
-  assert converted.civicPcmCruiseSpeed == 20.0
+    assert reader.civicPcmEnabled
+    assert reader.civicPcmReferenceSpeed == speed
+    assert reader.civicPcmReferenceMonoTime == stamp
+    assert reader.civicPcmCoastEligible
+    assert reader.civicPcmCruiseSpeed == 20.0
 
 
 @pytest.mark.parametrize('reason', ['none', 'invalid', 'force', 'lead', 'leadOne', 'leadTwo',
@@ -93,13 +91,12 @@ def test_controlsd_handoff_uses_subscribed_inputs_not_its_own_output():
   path = Path(__file__).parents[2] / 'sunnypilot/selfdrive/controls/controlsd_ext.py'
   tree = ast.parse(path.read_text())
   cls = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == 'ControlsExt')
-  method = next(node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == 'state_control_ext')
-  namespace = dict(custom=custom, messaging=SimpleNamespace(SubMaster=object),
+  methods = [node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name in ('get_lead_data', 'state_control_ext')]
+  namespace = dict(custom=custom, log=log, messaging=SimpleNamespace(SubMaster=object),
                    pcm_reference=pcm_reference, pcm_coast_eligible=pcm_coast_eligible)
-  exec(compile(ast.Module(body=[method], type_ignores=[]), str(path), 'exec'), namespace)
+  exec(compile(ast.Module(body=methods, type_ignores=[]), str(path), 'exec'), namespace)
   ci, _ = interface()
-  host = SimpleNamespace(CP=ci.CP, CP_SP=ci.CP_SP,
-                         get_lead_data=lambda dst, src: setattr(dst, 'status', src.present))
+  host = SimpleNamespace(CP=ci.CP, CP_SP=ci.CP_SP, _lead_frame=-1, get_lead_data=namespace['get_lead_data'])
   plan = log.LongitudinalPlan.new_message(speeds=[20.], longitudinalPlanSource='cruise')
   radar = log.RadarState.new_message()
   from opendbc.car import structs
@@ -107,6 +104,7 @@ def test_controlsd_handoff_uses_subscribed_inputs_not_its_own_output():
 
   class SM(dict):
     logMonoTime = {'longitudinalPlan': 10_000_000_000}
+    recv_frame = {'radarState': 1}
     alive = valid = True
 
     def all_checks(self, names):
@@ -134,3 +132,12 @@ def test_controlsd_handoff_uses_subscribed_inputs_not_its_own_output():
     setattr(sm, check, True)
   sm['selfdriveState'].state = 'softDisabling'
   assert not namespace['state_control_ext'](host, sm).civicPcmCoastEligible
+  sm['selfdriveState'].state = 'enabled'
+  cached = host._leads
+  assert namespace['state_control_ext'](host, sm).civicPcmCoastEligible
+  assert host._leads is cached
+  sm.recv_frame['radarState'] += 1
+  radar.leadTwo.present, radar.leadTwo.dRel = True, 35.
+  out = namespace['state_control_ext'](host, sm)
+  assert not out.civicPcmCoastEligible
+  assert not out.leadOne.status and out.leadTwo.status and out.leadTwo.dRel == 35.

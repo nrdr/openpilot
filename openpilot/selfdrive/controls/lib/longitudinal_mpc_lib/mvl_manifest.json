@@ -93,7 +93,7 @@
     "fixture_fallback": "openpilot/nrdr/tests/fixtures/mvl_baseline/<full commit>/<repository path>.txt",
     "verification": "Normalize CRLF to LF, verify every reference against reference_blobs before execution. Explicit MVL_PARITY_REFERENCE_ROOT is authoritative and hash-checked; otherwise bundled fixtures are preferred over Git. No skips for missing references."
   },
-  "solver_contract": "No formulation regeneration required by this mode: pinned donor and existing generated formulation share N=12, X=3, U=1, P=6, cost=6/terminal=5, constraints=4, same horizon/dynamics/constraints/cost equations/default parameters and solver options. Runtime costs/headway are parameters. SCons can rebuild on source mtime; offline staging may reuse unchanged native solver libraries. Native tests required to validate loaded artifacts.",
+  "solver_contract": "MVL uses the shared upstream solver: N=12, X=3, U=1, P=6, cost=6/terminal=5, constraints=4. Runtime costs/headway are parameters. The QP iteration limit increased from 10 to 20 and the Python extension moved to longitudinal_mpc_lib. Regenerate and validate the native solver before use; do not reuse the old binary.",
   "reference_blobs": {
     "376c44b5731b2655e5c2f301b73c9729eb499e91": {
       "openpilot/selfdrive/controls/lib/accel_boost.py": "17920c6daa6a2aaf47f91504a2a81ceb0d66835e",

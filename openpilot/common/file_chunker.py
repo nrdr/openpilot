@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import hashlib
 import io
 import sys
 import math
@@ -33,7 +34,7 @@ def chunk_file(path, targets):
   os.remove(path)
 
 def get_existing_chunks(path):
-  # NRDR's current shared-camera compiler still builds from chunked ONNX files.
+  # Retain nrdr's chunked sources and saved models; whole files take precedence.
   if os.path.isfile(path):
     return [path]
   if os.path.isfile(manifest := get_manifest_path(path)):
@@ -49,6 +50,12 @@ class ChunkStream(io.RawIOBase):
 
   def readable(self):
     return True
+
+  def close(self):
+    if self._f is not None:
+      self._f.close()
+      self._f = None
+    super().close()
 
   def readinto(self, b):
     n = 0
@@ -66,6 +73,18 @@ class ChunkStream(io.RawIOBase):
         continue
       n += count
     return n
+
+def publish_chunks(path, count, expected_hash):
+  """Commit only verified chunks, even when a stale whole file shadows them."""
+  manifest, *chunks = _chunk_paths(path, count)
+  with ChunkStream(chunks) as stream:
+    if hashlib.file_digest(stream, "sha256").hexdigest() != expected_hash.lower():
+      raise ValueError(f"Hash validation failed for {path}")
+  temporary = Path(manifest + ".tmp")
+  temporary.write_text(str(count))
+  temporary.replace(manifest)
+  Path(path).unlink(missing_ok=True)
+
 
 def open_file_chunked(path):
   manifest_path = get_manifest_path(path)

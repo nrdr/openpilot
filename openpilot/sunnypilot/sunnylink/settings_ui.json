@@ -288,12 +288,9 @@
               "description": "Uses torque-based steering control instead of the vehicle's default controller. Off restores the default controller.",
               "visibility": [
                 {
-                  "type": "not",
-                  "condition": {
-                    "type": "capability",
-                    "field": "steer_control_type",
-                    "equals": "angle"
-                  }
+                  "type": "capability",
+                  "field": "torque_allowed",
+                  "equals": true
                 }
               ],
               "enablement": [
@@ -326,12 +323,9 @@
                   "description": "Anticipates changes in steering to reduce abrupt corrections through turns. Works with Self-Tune and custom tuning.",
                   "visibility": [
                     {
-                      "type": "not",
-                      "condition": {
-                        "type": "capability",
-                        "field": "steer_control_type",
-                        "equals": "angle"
-                      }
+                      "type": "capability",
+                      "field": "torque_allowed",
+                      "equals": true
                     }
                   ],
                   "enablement": [
@@ -473,7 +467,7 @@
                   "options": [
                     {
                       "value": "",
-                      "label": "Default"
+                      "label": "Default (v1.0)"
                     },
                     {
                       "value": 1.0,
@@ -551,7 +545,7 @@
               "enablement": [
                 {
                   "type": "capability",
-                  "field": "enable_bsm",
+                  "field": "has_bsm",
                   "equals": true
                 },
                 {
@@ -3705,7 +3699,7 @@
               "key": "LongitudinalPersonality",
               "widget": "multiple_button",
               "title": "Driving Personality",
-              "description": "Choose the following distance and driving response: Aggressive follows closer, Relaxed leaves more space, and Econ favors gentler driving. Standard balances the two.",
+              "description": "Standard is recommended. Aggressive follows closer, with firmer gas and braking. Relaxed accelerates more gently, and Econ further limits acceleration. On supported cars, use the steering wheel distance button to cycle through personalities.",
               "options": [
                 {
                   "value": 0,
@@ -4543,7 +4537,17 @@
               "key": "TorqueBar",
               "widget": "toggle",
               "title": "Steering Arc",
-              "description": "Display steering arc on the driving screen when lateral control is enabled."
+              "description": "Display steering arc on the driving screen when lateral control is enabled.",
+              "visibility": [
+                {
+                  "type": "not",
+                  "condition": {
+                    "type": "capability",
+                    "field": "device_type",
+                    "equals": "mici"
+                  }
+                }
+              ]
             },
             {
               "key": "ShowTurnSignals",
@@ -4766,7 +4770,17 @@
               "key": "AlwaysOnDM",
               "widget": "toggle",
               "title": "Always-On Driver Monitoring",
-              "description": "Enable driver monitoring even when sunnypilot is not engaged."
+              "description": "Enable driver monitoring even when sunnypilot is not engaged.",
+              "enablement": [
+                {
+                  "type": "not",
+                  "condition": {
+                    "type": "param",
+                    "key": "AlwaysOnDMLock",
+                    "equals": true
+                  }
+                }
+              ]
             },
             {
               "key": "IsMetric",
@@ -5032,6 +5046,27 @@
               "enablement": [
                 {
                   "type": "not_engaged"
+                }
+              ]
+            },
+            {
+              "key": "NavigationEnabled",
+              "widget": "toggle",
+              "title": "Navigation (Alpha)",
+              "description": "Turn-by-turn navigation with a route map. Set a destination from comma connect.",
+              "visibility": [
+                {
+                  "type": "capability",
+                  "field": "device_type",
+                  "equals": "mici"
+                },
+                {
+                  "type": "not",
+                  "condition": {
+                    "type": "capability",
+                    "field": "is_sp_release",
+                    "equals": true
+                  }
                 }
               ]
             },
@@ -5666,6 +5701,50 @@
               "type": "param",
               "key": "ToyotaEnforceStockLongitudinal",
               "equals": false
+            }
+          ]
+        },
+        {
+          "key": "ToyotaEnhancedBsm",
+          "widget": "toggle",
+          "needs_onroad_cycle": true,
+          "title": "Enhanced Blind Spot Monitoring (Alpha)",
+          "description": "sunnypilot will read blind spot status directly from the blind spot sensors, for vehicles that don't report it otherwise. Works above 7 mph (11 km/h). This is an alpha feature. Use at your own risk.",
+          "enablement": [
+            {
+              "type": "not_engaged"
+            },
+            {
+              "type": "capability",
+              "field": "toyota_enhanced_bsm_available",
+              "equals": true
+            }
+          ]
+        },
+        {
+          "key": "ToyotaTSS2Smooth",
+          "widget": "toggle",
+          "needs_onroad_cycle": true,
+          "title": "TSS2 Smooth Longitudinal (Alpha)",
+          "description": "Enable smoother longitudinal control for TSS2 vehicles. Uses a custom speed-dependent integral gain curve for smoother traffic driving.",
+          "enablement": [
+            {
+              "type": "not_engaged"
+            },
+            {
+              "type": "capability",
+              "field": "has_longitudinal_control",
+              "equals": true
+            },
+            {
+              "type": "param",
+              "key": "ToyotaEnforceStockLongitudinal",
+              "equals": false
+            },
+            {
+              "type": "capability",
+              "field": "toyota_tss2",
+              "equals": true
             }
           ]
         }

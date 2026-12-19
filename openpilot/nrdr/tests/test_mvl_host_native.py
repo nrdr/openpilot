@@ -51,7 +51,13 @@ def target_context(sm):
 
 def donor_mpc():
   namespace = {"__name__": "_pinned_mvl_native_mpc", "__file__": long_mpc.__file__}
-  exec(compile(git_source(MPC + "long_mpc.py"), "<pinned donor MPC>", "exec"), namespace)
+  # Both planners must exercise the same native solver. Only its import moved.
+  donor = git_source(MPC + "long_mpc.py")
+  old_module = "longitudinal_mpc_lib.c_generated_code.acados_ocp_solver_pyx"
+  assert donor.count(old_module) == 1
+  donor = donor.replace(old_module, "longitudinal_mpc_lib.acados_ocp_solver_pyx")
+  exec(compile(donor, "<pinned donor MPC>", "exec"), namespace)
+  assert namespace["AcadosOcpSolverCython"] is long_mpc.AcadosOcpSolverCython
   return namespace["LongitudinalMpc"]
 
 

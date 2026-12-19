@@ -12,6 +12,7 @@ and additive — they do not replace the broader test_settings_schema.py.
 from __future__ import annotations
 
 import ast
+import importlib
 import json
 import os
 from pathlib import Path
@@ -176,6 +177,8 @@ class TestTestManeuversSection(OpenpilotTestCase):
     keys = {item["key"] for item in section.get("items", [])}
     assert "LateralManeuverMode" in keys
     assert "LongitudinalManeuverMode" in keys
+    lateral = _find_item(schema, "LateralManeuverMode")
+    assert {"type": "capability", "field": "torque_allowed", "equals": True} in lateral["enablement"]
 
   def test_test_maneuvers_section_requires_attestation(self, schema):
     section = _find_section(schema, "developer", "test_maneuvers")
@@ -200,7 +203,7 @@ class TestValidator(OpenpilotTestCase):
   def test_validator_accepts_real_json(self):
     """settings_ui.json validates against settings_ui.schema.json."""
     try:
-      import jsonschema
+      jsonschema = importlib.import_module("jsonschema")
     except ImportError:
       self.skipTest("jsonschema not installed")
     with open(DEFINITION_PATH) as f:
@@ -546,6 +549,7 @@ class TestLiveLaneCentering(OpenpilotTestCase):
       assert '"equals": 1' in json.dumps(rules)
 
   def test_lane_guidance_selector_is_mutually_exclusive_and_gates_sunny(self, schema):
+    assert _find_item(schema, "Blendful") is None
     item = _find_item(schema, "LaneGuidanceMode")
     assert item["widget"] == "multiple_button"
     assert [(option["value"], option["label"]) for option in item["options"]] == [
@@ -559,6 +563,8 @@ class TestNotEngagedReplacement(OpenpilotTestCase):
     "AlphaLongitudinalEnabled",
     "ToyotaEnforceStockLongitudinal",
     "ToyotaStopAndGoHack",
+    "ToyotaEnhancedBsm",
+    "ToyotaTSS2Smooth",
   ], names=["key"])
   def test_offroad_only_replaced_with_not_engaged(self, schema, key):
     """These items should use not_engaged, not offroad_only."""

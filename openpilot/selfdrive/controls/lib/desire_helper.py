@@ -29,11 +29,15 @@ class DesireHelper:
     self.nrdr_params = get_live_params("modeld")
     self.lane_change_min_time = LANE_CHANGE_START_TIME
     self.prev_one_blinker = False
+    self.prev_steering_pressed = False
+    self.steering_pressed = False
     self.desire = log.Desire.none
     self.alc = AutoLaneChangeController(self)
     self.lane_turn_controller = LaneTurnController(self)
     self.lane_turn_direction = TurnDirection.none
     self.lane_turn_held = False
+    self.turn_frames = 0
+    self.turn_repulse = 98
 
   @staticmethod
   def get_lane_change_direction(CS):
@@ -45,6 +49,12 @@ class DesireHelper:
     v_ego = carstate.vEgo
     one_blinker = carstate.leftBlinker != carstate.rightBlinker
     below_lane_change_speed = v_ego < LANE_CHANGE_SPEED_MIN
+
+    # A torque-only nudge, like steeringPressed, must start after engagement.
+    torque_direction = LaneChangeDirection.left if carstate.steeringTorque > 0 else LaneChangeDirection.right
+    pressed = carstate.steeringPressed or driver_nudging(carstate, torque_direction)
+    self.steering_pressed = lateral_active and pressed and (self.steering_pressed or not self.prev_steering_pressed)
+    self.prev_steering_pressed = pressed
 
     # Lane turn controller update
     self.lane_turn_controller.update_lane_turn(blindspot_left=carstate.leftBlindspot, blindspot_right=carstate.rightBlindspot,
@@ -68,18 +78,22 @@ class DesireHelper:
         # Update lane change direction
         self.lane_change_direction = self.get_lane_change_direction(carstate)
 
-        torque_applied = driver_nudging(carstate, self.lane_change_direction)
+        torque_applied = self.steering_pressed and driver_nudging(carstate, self.lane_change_direction)
 
-        blindspot_detected = (((carstate.leftBlindspot or left_edge_detected) and self.lane_change_direction == LaneChangeDirection.left) or
-                              ((carstate.rightBlindspot or right_edge_detected) and self.lane_change_direction == LaneChangeDirection.right))
+        blindspot_detected = ((carstate.leftBlindspot and self.lane_change_direction == LaneChangeDirection.left) or
+                              (carstate.rightBlindspot and self.lane_change_direction == LaneChangeDirection.right))
 
-        self.alc.update_lane_change(blindspot_detected, carstate.brakePressed)
+        edge_detected = ((left_edge_detected and self.lane_change_direction == LaneChangeDirection.left) or
+                         (right_edge_detected and self.lane_change_direction == LaneChangeDirection.right))
+
+        # An enabled road-edge block applies to both manual nudges and automatic changes.
+        self.alc.update_lane_change(blindspot_detected, edge_detected, carstate.brakePressed)
 
         if not one_blinker or below_lane_change_speed:
           self.lane_change_state = LaneChangeState.off
           self.lane_change_direction = LaneChangeDirection.none
           self.lane_change_timer = 0.0
-        elif (torque_applied or self.alc.auto_lane_change_allowed) and not blindspot_detected:
+        elif (torque_applied or self.alc.auto_lane_change_allowed) and not self.alc.lane_change_blocked:
           self.lane_change_state = LaneChangeState.laneChangeStarting
           self.lane_change_timer = 0.0
           self.lane_change_min_time = bounded_setting(self.nrdr_params.snapshot, "NrdrLaneChangeMinTime", 0.5, 0.5, 2.0)
@@ -102,8 +116,10 @@ class DesireHelper:
     self.prev_one_blinker = one_blinker and lateral_active
 
     if self.lane_turn_held:
+      self.turn_frames += 1
       self.desire = TURN_DESIRES[self.lane_turn_direction]
     else:
+      self.turn_frames = 0
       self.desire = log.Desire.none
       if self.lane_change_state == LaneChangeState.laneChangeStarting:
         if self.lane_change_direction == LaneChangeDirection.left:

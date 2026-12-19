@@ -105,11 +105,9 @@ sections:
     title: Enforce Torque Lateral Control
     description: "Uses torque-based steering control instead of the vehicle's default controller. Off restores the default controller."
     visibility:
-    - type: not
-      condition:
-        type: capability
-        field: steer_control_type
-        equals: angle
+    - type: capability
+      field: torque_allowed
+      equals: true
     enablement:
     - $ref: '#/macros/offroad'
     - type: capability
@@ -129,11 +127,9 @@ sections:
       title: Lateral Jerk Torque Controller
       description: "Anticipates changes in steering to reduce abrupt corrections through turns. Works with Self-Tune and custom tuning."
       visibility:
-      - type: not
-        condition:
-          type: capability
-          field: steer_control_type
-          equals: angle
+      - type: capability
+        field: torque_allowed
+        equals: true
       enablement:
       - $ref: '#/macros/offroad'
     - key: LiveTorqueParamsToggle
@@ -215,7 +211,7 @@ sections:
       description: Select the version of Torque Control Tune to use.
       options:
       - value: ''
-        label: Default
+        label: Default (v1.0)
       - value: 1.0
         label: v1.0
       - value: 0.0
@@ -257,7 +253,7 @@ sections:
     details: "Off removes this extra delay."
     enablement:
     - type: capability
-      field: enable_bsm
+      field: has_bsm
       equals: true
     - type: param_compare
       key: AutoLaneChangeTimer

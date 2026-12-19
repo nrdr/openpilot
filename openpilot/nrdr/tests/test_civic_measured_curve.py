@@ -123,9 +123,9 @@ def test_real_vehicle_model_round_trips_draft_at_angles_speeds_and_stiffnesses()
   from opendbc.car.vehicle_model import VehicleModel
 
   CP = cp()
-  CP.mass, CP.rotationalInertia = 1500, 2500
-  CP.wheelbase, CP.centerToFront, CP.steerRatioRear = 2.7, 1.08, 0
-  CP.tireStiffnessFront, CP.tireStiffnessRear = 180000, 200000
+  CP.rotationalInertiaPerMass = 2500 / 1500
+  CP.wheelbase, CP.centerToFront = 2.7, 1.08
+  CP.tireStiffnessFrontPerMass, CP.tireStiffnessRearPerMass = 180000 / 1500, 200000 / 1500
   selection = resolve_steer_ratio_selection(CP, {'NrdrSteerRatioMode': 2})
   vm = VehicleModel(CP)
   for stiffness in (0.7, 1.0, 1.3):

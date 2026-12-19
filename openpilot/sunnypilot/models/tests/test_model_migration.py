@@ -15,6 +15,7 @@ from openpilot.cereal import custom
 from openpilot.common.file_chunker import get_chunk_name, get_manifest_path, open_file_chunked
 from openpilot.common.params import Params
 from openpilot.nrdr.features.services import TINYGRAD_RUNTIME_REF
+from openpilot.nrdr.features.services.model_artifacts import PLAIN_ARTIFACT_REFS
 from openpilot.nrdr.features.services.model_manager import get_model_repair_candidate
 from openpilot.selfdrive.test.helpers import http_server_context
 from openpilot.sunnypilot.models import fetcher as fetcher_module, helpers, manager as manager_module
@@ -847,8 +848,17 @@ class TestCompilerCacheRefresh(unittest.TestCase):
           assert fetcher.get_bundles_for_source('qcom') == fresh
         fetch.assert_called_once_with('qcom')
 
-  def test_current_qcom_and_unrelated_chestnut_compiler_do_not_refetch(self):
+  def test_nonportable_compilers_refresh_once_and_preserve_the_cached_pick_on_failure(self):
     for source, compiler in (('qcom', TINYGRAD_RUNTIME_REF), ('chestnut', 'other-chestnut-compiler')):
+      fetcher, _ = self.make_fetcher(compiler, source=source)
+      with mock.patch.object(fetcher, '_fetch_and_cache_models', return_value=None) as fetch:
+        for _ in range(2):
+          assert [bundle.ref for bundle in fetcher.get_bundles_for_source(source)] == ['saved-ref']
+        fetch.assert_called_once_with(source)
+
+  def test_current_portable_catalogs_do_not_refetch(self):
+    for source, compiler in (('qcom', '5d186bdb43c2bcc6c56b6ececf427c34bada0de9'), ('chestnut', '52e8c3e840b44de2ac9e98a0a1484fa09caf0064')):
+      assert compiler in PLAIN_ARTIFACT_REFS
       fetcher, _ = self.make_fetcher(compiler, source=source)
       with mock.patch.object(fetcher, '_fetch_and_cache_models', side_effect=AssertionError('unexpected fetch')):
         assert [bundle.ref for bundle in fetcher.get_bundles_for_source(source)] == ['saved-ref']

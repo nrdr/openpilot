@@ -78,7 +78,8 @@ def test_legacy_prompt_plays_once_without_truncating():
   ("promptDistracted", "dm_warning.wav", None),
   ("preAlert", "pre_alert.wav", 1),
   ("warningSoft", "critical.wav", None),
-  ("warningImmediate", "dm_critical.wav", None),
+  ("warningImmediateSystem", "critical.wav", None),
+  ("warningImmediateUser", "dm_critical.wav", None),
 ))
 def test_other_warning_sounds_are_unchanged(alert, filename, play_count):
   assert sound_mapping()[alert] == (filename, play_count)

@@ -1,5 +1,6 @@
 """Exercise generic compiler build wiring without SCons, native modules or a GPU."""
 import ast
+import json
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 import shlex
@@ -67,7 +68,7 @@ def assemble_build(arch, chestnut=False, link=True, skip=False):
   env = BuildEnvironment()
   namespace = {'arch': arch, 'env': env, 'Import': lambda *_: None, 'File': BuildFile, 'Dir': BuildFile,
                    'Action': BuildAction, 'Value': lambda v: v, 'chestnut_present': lambda: chestnut, 'link_up': lambda: link,
-                   'time': SimpleNamespace(sleep=lambda *_: None),
+                   'ctypes': SimpleNamespace(util=SimpleNamespace(find_library=lambda name: 'libLLVM')),
                    'glob': SimpleNamespace(glob=lambda *a, **k: ['tinygrad_repo/tinygrad/engine/jit.py']),
                    'os': SimpleNamespace(getenv=lambda key: '1' if key == 'SKIP_TINYGRAD_COMPILE' and skip else None,
                                       path=SimpleNamespace(isfile=lambda _: True, join=lambda *p: str(PurePosixPath(*p)),
@@ -83,7 +84,7 @@ def assemble_build(arch, chestnut=False, link=True, skip=False):
 @pytest.mark.parametrize('chestnut', [False, True])
 def test_generic_build_inherits_affinity_and_declares_provenance(arch, chestnut):
   env = assemble_build(arch, chestnut)
-  assert len(env.commands) == (8 if chestnut else 6)
+  assert len(env.commands) == 6  # Both Chestnut camera warps are precompiled.
   for node in env.commands:
     assert len(node.targets) == 2
     pkl, stamp = node.targets
@@ -103,7 +104,8 @@ def test_generic_build_inherits_affinity_and_declares_provenance(arch, chestnut)
     assert any(str(source).endswith('model_artifacts.py') for source in node.sources)
     assert '#tinygrad_repo/tinygrad/engine/jit.py' in node.sources
     if words[executable + 2] == 'onnx':
-      assert '--out-of-band' in words and '--device-input' in words
+      # The pinned generic compiler now places every input on Device.DEFAULT.
+      assert '--out-of-band' in words and '--device-input' not in words
     elif 'dm_warp' in pkl:
       assert words[words.index('--layout') + 1] == 'luma'
     else:
@@ -115,15 +117,19 @@ def test_generic_build_inherits_affinity_and_declares_provenance(arch, chestnut)
   assert not any('big_driving_tinygrad.pkl' in path for path in targets)
 
 
-def test_missing_chestnut_link_is_a_failed_build_not_a_fake_success():
+def test_chestnut_warps_are_pinned_without_a_live_link():
   env = assemble_build('comma_arm64', chestnut=True, link=False)
-  actions = [node.actions for node in env.commands if isinstance(node.actions, BuildAction) and callable(node.actions.function)]
-  assert len(actions) == 2
-  assert all(action.function([], [], env) == 1 for action in actions)
-  assert env.executed == []
+  assert not env.side_effects and not env.executed
+  assert all('big_driving' not in node.targets[0] for node in env.commands)
+  pins = json.loads((ROOT / 'openpilot/nrdr/config/model_artifacts.json').read_text())
+  for resolution in ('1928x1208', '1344x760'):
+    name = f'big_driving_warp_{resolution}_tinygrad.pkl'
+    assert pins['precompiled'][name] != pins['portable_warps'][name]
+    assert f'big_driving_lightwarp_{resolution}_tinygrad.pkl' in pins['portable_warps']
 
 
-def test_explicit_ci_skip_still_builds_all_camera_warps():
+def test_explicit_ci_skip_still_builds_both_driving_warps():
   env = assemble_build('comma_arm64', chestnut=False, skip=True)
-  assert len(env.commands) == 4
-  assert all('_warp_' in node.targets[0] for node in env.commands)
+  assert {node.targets[0] for node in env.commands} == {
+    f'{MODEL_DIR}/models/driving_warp_{resolution}_tinygrad.pkl' for resolution in ('1928x1208', '1344x760')
+  }

@@ -1,7 +1,7 @@
 """Parked Jetlink connection settings for the large-screen nrdr panel."""
 from collections.abc import Callable
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.sunnypilot.jetlink_adapter import KEYS, MODES

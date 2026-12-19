@@ -35,8 +35,7 @@ class SettingsLayoutSP(OP.SettingsLayout):
     items.insert(items.index(anchor) + 1, item)
 
   def __init__(self):
-    OP.SettingsLayout.__init__(self)
-
+    OP.SettingsLayout.__init__(self, setup_device=False)
     self._device_panel = DeviceLayoutMiciSP()
     self._device_btn.set_click_callback(lambda: gui_app.push_widget(self._device_panel))
 

@@ -109,7 +109,6 @@ class TestProcessReadiness(unittest.TestCase):
     with (
       mock.patch.object(process_module.importlib, "import_module", return_value=module),
       mock.patch.object(process_module, "setproctitle"),
-      mock.patch.object(process_module.messaging, "reset_context"),
       mock.patch.object(process_module.cloudlog, "bind") as bind,
       mock.patch.object(process_module.cloudlog, "exception") as log_exception,
     ):
@@ -134,7 +133,6 @@ class TestProcessReadiness(unittest.TestCase):
     with (
       mock.patch.object(process_module.importlib, "import_module", return_value=module),
       mock.patch.object(process_module, "setproctitle"),
-      mock.patch.object(process_module.messaging, "reset_context"),
       mock.patch.object(process_module.cloudlog, "bind"),
       mock.patch.object(process_module.cloudlog, "exception") as log_exception,
       self.assertRaises(RuntimeError) as raised,
@@ -152,7 +150,6 @@ class TestProcessReadiness(unittest.TestCase):
     with (
       mock.patch.object(process_module.importlib, "import_module", return_value=module),
       mock.patch.object(process_module, "setproctitle"),
-      mock.patch.object(process_module.messaging, "reset_context"),
       mock.patch.object(process_module.cloudlog, "bind"),
       mock.patch.object(process_module.cloudlog, "warning") as warning,
       mock.patch.object(process_module.cloudlog, "exception") as log_exception,

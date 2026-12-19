@@ -26,6 +26,10 @@ struct ParamsHandle {
       : params(std::string(path, path_size)), keys(params.allKeys()), key_flags(keyFlags(params, keys)) {
   }
 
+  bool keyHasFlag(size_t index, uint32_t flag) const {
+    return index < key_flags.size() && (flag == static_cast<uint32_t>(ALL) || (key_flags[index] & flag) != 0);
+  }
+
   Params params;
   const std::vector<std::string> keys;
   const std::vector<uint32_t> key_flags;
@@ -174,10 +178,22 @@ ParamsBuffer params_key_at(ParamsHandle *handle, size_t index) noexcept {
 
 bool params_key_has_flag_at(ParamsHandle *handle, size_t index, uint32_t flag) noexcept {
   return translate_exceptions(false, [&]() {
-    if (index >= handle->key_flags.size()) {
-      return false;
+    return handle->keyHasFlag(index, flag);
+  });
+}
+
+size_t params_keys_by_flag(ParamsHandle *handle, uint32_t flag, ParamsBuffer *out, size_t out_size) noexcept {
+  return translate_exceptions(size_t{0}, [&]() {
+    size_t count = 0;
+    for (size_t i = 0; i < handle->keys.size(); ++i) {
+      if (!handle->keyHasFlag(i, flag)) continue;
+      if (out != nullptr && count < out_size) {
+        // Like params_key_at, borrow from the immutable handle, not the thread-local string.
+        out[count] = {handle->keys[i].data(), handle->keys[i].size()};
+      }
+      ++count;
     }
-    return flag == static_cast<uint32_t>(ALL) || (handle->key_flags[index] & flag) != 0;
+    return count;
   });
 }
 

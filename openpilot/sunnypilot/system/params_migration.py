@@ -11,6 +11,7 @@ from openpilot.sunnypilot.selfdrive.car.sync_sunnylink_params import CAR_LIST_JS
 
 ONROAD_BRIGHTNESS_MIGRATION_VERSION: str = "1.0"
 ONROAD_BRIGHTNESS_TIMER_MIGRATION_VERSION: str = "1.0"
+TORQUE_CONTROL_TUNE_MIGRATION_VERSION: str = "1.0"
 
 # index → seconds mapping for OnroadScreenOffTimer (SSoT)
 ONROAD_BRIGHTNESS_TIMER_VALUES = {0: 3, 1: 5, 2: 7, 3: 10, 4: 15, 5: 30, **{i: (i - 5) * 60 for i in range(6, 16)}}
@@ -104,7 +105,7 @@ def _migrate_model_bundle_slots(_params):
 
 
 def _migrate_lane_guidance_mode(_params):
-  """Default new/reset installs to Sunny while preserving saved and legacy choices."""
+  """Default new/reset installs to Blendful while preserving saved and legacy choices."""
   try:
     from openpilot.nrdr.features.lateral.lane_guidance import (
       LaneGuidanceMode,
@@ -112,7 +113,7 @@ def _migrate_lane_guidance_mode(_params):
       restore_lane_guidance_mode,
     )
     # Typed get() conflates missing, empty and malformed INT values. Only two
-    # genuinely absent files authorize the fresh-install Sunny default.
+    # genuinely absent files authorize the fresh-install Blendful default.
     stored = _params.get_raw("LaneGuidanceMode")
     legacy = _params.get_raw("LaneCentering")
     if stored is not None:
@@ -129,8 +130,24 @@ def _migrate_lane_guidance_mode(_params):
   except Exception as e:
     cloudlog.exception(f"Error migrating lane guidance mode: {e}")
     # Do not continue into generic default seeding after a storage error: that
-    # could replace an unreadable explicit choice with Sunny.
+    # could replace an unreadable explicit choice with Blendful.
     raise
+
+
+def _migrate_torque_control_tune(_params):
+  # Upstream seeded 0.0 everywhere, but nrdr also writes v0 in vehicle defaults
+  # and suggested torque profiles, independently of EnforceTorqueControl.
+  if _params.get("TorqueControlTuneMigrated") == TORQUE_CONTROL_TUNE_MIGRATION_VERSION:
+    return
+  try:
+    if (_params.get("TorqueControlTune") == 0.0 and not _params.get_bool("EnforceTorqueControl")
+        and not _params.get("NrdrVehicleDefaultsApplied") and not _params.get_bool("NrdrSuggestedSettings")
+        and not _params.get("NrdrCarHandcraftedInfo")):
+      _params.remove("TorqueControlTune")
+      cloudlog.info("params_migration: TorqueControlTune 0.0 cleared, default is now v1")
+    _params.put("TorqueControlTuneMigrated", TORQUE_CONTROL_TUNE_MIGRATION_VERSION, block=True)
+  except Exception as e:
+    cloudlog.exception(f"Error migrating TorqueControlTune: {e}")
 
 
 def run_migration(_params):
@@ -175,3 +192,5 @@ def run_migration(_params):
 
   # Replace independent lane-guidance toggles with one mutually exclusive mode.
   _migrate_lane_guidance_mode(_params)
+
+  _migrate_torque_control_tune(_params)

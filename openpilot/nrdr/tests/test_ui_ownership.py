@@ -104,6 +104,13 @@ class TestUiOwnership(unittest.TestCase):
     self.assertNotIn("float(pid.kf):g", source)
     self.assertNotIn("float(lt_deprecated.kf):g", source)
 
+  def test_vehicle_tune_does_not_report_deprecated_mass(self):
+    path = Path(__file__).resolve().parents[1] / "ui/settings/lateral_tuning.py"
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    method = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "_format_pid_tune_lines")
+    self.assertFalse(any(isinstance(n, ast.Attribute) and n.attr == "mass" for n in ast.walk(method)))
+    self.assertIn("CP.wheelbase", ast.unparse(method))
+
   def test_framework_settings_entrypoint_uses_canonical_layout(self):
     repository_root = Path(__file__).resolve().parents[3]
     source = (repository_root / "openpilot/selfdrive/ui/sunnypilot/layouts/settings/settings.py").read_text(encoding="utf-8")
@@ -119,11 +126,13 @@ class TestUiOwnership(unittest.TestCase):
 
   def test_canonical_native_ui_modules_never_import_legacy_nrdr_modules(self):
     ui_dir = Path(__file__).resolve().parents[1] / "ui"
-    for package_name in ("home", "onroad"):
+    for package_name in ("home", "onroad", "settings"):
       for path in (ui_dir / package_name).glob("*.py"):
         with self.subTest(path=f"{package_name}/{path.name}"):
           source = path.read_text(encoding="utf-8")
           self.assertNotIn("openpilot.sunnypilot.nrdr", source)
+          self.assertNotIn("import pyray", source)
+          self.assertNotIn("from pyray", source)
 
   def test_framework_onroad_entrypoints_use_canonical_owners(self):
     repository_root = Path(__file__).resolve().parents[3]
@@ -138,6 +147,7 @@ class TestUiOwnership(unittest.TestCase):
     script = """
 import sys
 sys.modules["pyray"] = None
+sys.modules["raylib_nb"] = None
 import openpilot.nrdr.ui.home
 import openpilot.nrdr.ui.onroad
 assert "openpilot.nrdr.ui.onroad.circular_alerts" not in sys.modules
@@ -170,7 +180,7 @@ assert "openpilot.nrdr.ui.onroad.mici_onroad" not in sys.modules
 
   def test_legacy_layouts_preserve_runtime_object_identity(self):
     try:
-      import_module("pyray")
+      import_module("raylib_nb")
     except ModuleNotFoundError as error:
       self.skipTest(f"native UI dependencies unavailable: {error}")
 

@@ -9,7 +9,7 @@ from openpilot.nrdr.ui.settings.pcm_modes_mici import longitudinal_controls
 from openpilot.nrdr.ui.settings.jetlink_mici import JetlinkLayoutMici
 from openpilot.nrdr.params.tuning_policy import tuning_write_allowed
 from openpilot.nrdr.ui.settings.lateral_experiments import LATERAL_EXPERIMENTS, confirmed_honda_tuning
-from openpilot.selfdrive.ui.mici.layouts.settings.device import DeviceLayoutMici
+from openpilot.selfdrive.ui.mici.layouts.settings.device.device_layout import DeviceLayoutMici
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigParamControl
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app

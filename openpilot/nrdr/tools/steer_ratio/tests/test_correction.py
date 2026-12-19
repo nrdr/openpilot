@@ -273,6 +273,42 @@ def test_default_route_context_is_not_ready_for_sampling():
   assert context.commit == "unknown"
 
 
+def test_stiffness_ordinals_preserve_legacy_and_mass_normalized_physics():
+  geometry = dict(carFingerprint="HONDA_CLARITY", wheelbase=2.75, centerToFront=1.2, steerActuatorDelay=0.1, carFw=[])
+  old_reader = SimpleNamespace(**geometry, mass=1600., tireStiffnessFront=160000., tireStiffnessRear=192000.)
+  legacy = SimpleNamespace(**geometry, deprecated=SimpleNamespace(mass=1600.),
+                           tireStiffnessFrontPerMass=160000., tireStiffnessRearPerMass=192000.)
+  current = SimpleNamespace(**geometry, deprecated=SimpleNamespace(mass=0.),
+                            tireStiffnessFrontPerMass=100., tireStiffnessRearPerMass=120.)
+  vehicle = SimpleNamespace(speed_mps=20., road_roll_rad=0.035, stiffness_factor=0.8)
+  context = cli.RouteContext()
+  results = []
+  for params in (old_reader, legacy, current):
+    cli.update_car_params(context, params)
+    assert cli.geometry_valid(context)
+    ratio = cli.model_effective_ratio(-12., 0.08, vehicle.speed_mps, vehicle.road_roll_rad, vehicle.stiffness_factor,
+                                      context.wheelbase_m, context.mass_kg, context.center_to_front_m,
+                                      context.tire_stiffness_front, context.tire_stiffness_rear)
+    roll = cli.openpilot_roll_curvature(context, vehicle)
+    assert ratio is not None and roll is not None and roll != 0.
+    results.append((ratio, roll))
+  assert results[1] == results[0]
+  assert results[2] == pytest.approx(results[0], rel=1e-12)
+  legacy.deprecated.steerRatioRear = 0.05
+  cli.update_car_params(context, legacy)
+  assert not cli.geometry_valid(context)
+
+
+@pytest.mark.parametrize("mass", [-1., math.inf, math.nan])
+def test_invalid_legacy_mass_is_not_a_unit_mass_log(mass):
+  params = SimpleNamespace(carFingerprint="HONDA_CLARITY", wheelbase=2.75, centerToFront=1.2, steerActuatorDelay=0.1,
+                           carFw=[], deprecated=SimpleNamespace(mass=mass),
+                           tireStiffnessFrontPerMass=160000., tireStiffnessRearPerMass=192000.)
+  context = cli.RouteContext()
+  cli.update_car_params(context, params)
+  assert not cli.geometry_valid(context)
+
+
 def test_make_sample_carries_fingerprint_settings_quality_and_tracking_cancel():
   context = cli.RouteContext(
     fingerprint="HONDA_CLARITY",

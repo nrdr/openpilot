@@ -119,6 +119,7 @@ def environment(**extra):
     "V_CRUISE_MAX": 145, "V_CRUISE_UNSET": 255, "ACCELERATION_DUE_TO_GRAVITY": 9.81,
     # Set Speed Assist is off by default: a pass-through, as the real controller is with ExperimentalModeSetSpeed off
     "E2ESetSpeedController": lambda: NS(enabled=False, lift=0., update=lambda sm, a_model, *_args: a_model),
+    "CurveSpeed": NS(from_settings=lambda dt: None),  # Honda's opt-in NrdrCurveSpeed off.
     "approach_accel": lambda *_: 0.,
   }
   econ = definitions(source(MPC + "mvl_econ.py"), {"np": np})
@@ -126,6 +127,7 @@ def environment(**extra):
   curves = definitions(source("openpilot/nrdr/features/longitudinal/longitudinal_planner.py"), env)
   env.update({key: curves[key] for key in ("CRUISE_ACCEL_VALUES", "c3_personality_accel_max")})
   env["historical_accel_max"] = historical_accel_max
+  env["StopHold"] = definitions(source(SP + "stop_hold.py"), env)["StopHold"]
   env.update(extra)
   return env
 
@@ -303,11 +305,42 @@ def node(text, *names):
 @pytest.mark.parametrize("names", [
   ("gen_long_model",), ("gen_long_ocp",), ("get_stopped_equivalence_factor",),
   ("get_safe_obstacle_distance",), ("LongitudinalMpc", "set_cost_weights"),
-  ("LongitudinalMpc", "set_cur_state"), ("LongitudinalMpc", "extrapolate_lead"),
-  ("LongitudinalMpc", "process_lead"), ("LongitudinalMpc", "run"),
+  ("LongitudinalMpc", "set_cur_state"), ("LongitudinalMpc", "integrate_lead"),
+  ("LongitudinalMpc", "run"),
 ])
-def test_optimizer_and_lead_methods_exact(names):
-  assert ast.dump(node(source(MPC + "long_mpc.py"), *names)) == ast.dump(node(git_source(MPC + "long_mpc.py"), *names))
+def test_optimizer_and_lead_methods_exact_except_reviewed_upstream_changes(names):
+  # 5e47de5df2: shared QP budget, optional brake argument and split out trajectory integration.
+  expected = git_source(MPC + "long_mpc.py")
+  expected = expected.replace("qp_solver_iter_max = 10", "qp_solver_iter_max = 20")
+  expected = expected.replace("get_stopped_equivalence_factor(v_lead):", "get_stopped_equivalence_factor(v_lead, brake=COMFORT_BRAKE):")
+  expected = expected.replace("(v_lead**2) / (2 * COMFORT_BRAKE)", "(v_lead**2) / (2 * brake)")
+  expected = expected.replace("def extrapolate_lead(x_lead, v_lead, a_lead, a_lead_tau):\n"
+                              "    a_lead_traj = a_lead * np.exp(-a_lead_tau * (T_IDXS**2)/2.)",
+                              "def integrate_lead(x_lead, v_lead, a_lead_traj):")
+  expected = expected.replace("lead_xv = np.column_stack((x_lead_traj, v_lead_traj))\n    return lead_xv",
+                              "return np.column_stack((x_lead_traj, v_lead_traj))")
+  assert ast.dump(node(source(MPC + "long_mpc.py"), *names)) == ast.dump(node(expected, *names))
+
+
+def test_mvl_radar_lead_path_exact():
+  # The optional model branch is not part of MVL. Compare the complete radar path
+  # (including acceleration decay now moved out of extrapolate_lead) with the donor.
+  current = node(source(MPC + "long_mpc.py"), "LongitudinalMpc", "process_lead")
+  donor = git_source(MPC + "long_mpc.py")
+  expected = donor.replace("def process_lead(self, lead):", "def process_lead(self, model_lead, radar_lead):")
+  expected = expected.replace("if lead is not None and lead.present:", "if radar_lead is not None and radar_lead.present:")
+  expected = expected.replace(" = lead.", " = radar_lead.")
+  expected = expected.replace("a_lead_tau = radar_lead.aLeadTau", "a_lead_tau = radar_lead.aLeadTau\n      model_prob = radar_lead.modelProb")
+  expected = expected.replace("a_lead_tau = _LEAD_ACCEL_TAU", "a_lead_tau = _LEAD_ACCEL_TAU\n      model_prob = 0.0")
+  expected = expected.replace("lead_xv = self.extrapolate_lead(x_lead, v_lead, a_lead, a_lead_tau)\n    return lead_xv",
+                              "a_radar = a_lead * np.exp(-a_lead_tau * (T_IDXS**2) / 2.)\n"
+                              "    radar_xv = self.integrate_lead(x_lead, v_lead, a_radar)\n    return radar_xv")
+  fusion = current.body[-2]
+  assert isinstance(fusion, ast.If) and not fusion.orelse
+  assert isinstance(fusion.test, ast.BoolOp) and isinstance(fusion.test.op, ast.And)
+  assert ast.unparse(fusion.test.values[0]) == "model_lead is not None"
+  current.body.remove(fusion)
+  assert ast.dump(current) == ast.dump(node(expected, "LongitudinalMpc", "process_lead"))
 
 
 def test_donor_longcontrol_state_machine_exact():
@@ -428,8 +461,11 @@ def test_mpc_exact_costs_trajectories_obstacles_fcw_and_reset(profile, bosch):
               aLeadK=float(rng.uniform(-15, 8)), aLeadTau=1.5, modelProb=.95 if frame % 4 else .5,
               radar=bosch, deprecated=NS(fcw=False), vLeadK=99, radarTrackId=frame)
     radar = NS(leadOne=lead, leadTwo=NS(**(vars(lead) | {"dRel": 40., "vLead": 20.})))
+    expected_leads = [expected.process_lead(r) for r in (radar.leadOne, radar.leadTwo)]
     actual.update(radar, profile, model=NS(leadsV3=POLLUTED_TUNE), v_cruise=100., extra_stop_distance=5.)
     expected.update(radar, profile)
+    for trajectory, reference in zip((actual.lead_xv_0, actual.lead_xv_1), expected_leads, strict=True):
+      np.testing.assert_array_equal(trajectory, np.zeros_like(reference) if frame == 33 else reference)
     np.testing.assert_array_equal(actual.params, expected.params)
     for field in ("v_solution", "a_solution", "j_solution", "a_prev"):
       np.testing.assert_array_equal(getattr(actual, field), getattr(expected, field))
@@ -463,6 +499,9 @@ class PlannerSPDouble:
 
   def update(self, _):
     pass
+
+  def _update_curve_speed(self):
+    pass  # SCC vision disabled; keep the model curve controller.
 
   def update_targets(self, sm, _v, a, cruise):
     self.seen_cruise_target = cruise
@@ -511,6 +550,39 @@ def constant(text, name):
               if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in n.targets))
 
 
+def model_cruise_env(env):
+  # Keep the donor's AccelBoost in the MVL module, and the upstream one in the shared planner.
+  return env | {"AccelBoost": definitions(source(CORE + "accel_boost.py"), env)["AccelBoost"],
+                "ModelCurveSpeed": definitions(source(CORE + "curve_speed.py"), env)["CurveSpeed"]}
+
+
+def neutral_model_plan(sm):
+  # A straight plan behind the boost gate. No curve offset or acceleration bias.
+  v = sm["carState"].vEgo
+  sm["vehicleParameters"].roll = 0.
+  model = sm["modelV2"]
+  model.position = NS(x=[0., max(0., v - 1.) * 10.], t=[0., 10.])
+  model.velocity = NS(x=[v, v])
+  model.orientationRate = NS(z=[0., 0.])
+
+
+def synced_non_honda_reference(text, env):
+  # Both frozen pre-sync planners retain the original ACC law. Apply only the
+  # upstream measured-state and model cruise deltas, independently of production.
+  state = "self.mpc.set_cur_state(self.v_desired_filter.x, self.output_a_target)"
+  cruise = "self.a_cruise = get_cruise_accel(is_e2e, v_cruise, v_ego,"
+  assert text.count(state) == text.count(cruise) == 1
+  text = text.replace(state, f"if self.CP.openpilotLongitudinalControl:\n      {state}\n"
+                             "    else:\n      self.mpc.set_cur_state(v_ego, sm['carState'].aEgo)")
+  text = text.replace(cruise, "if is_e2e and self.CP.openpilotLongitudinalControl:\n"
+                              "      speed = self.v_desired_filter.x\n"
+                              "      step = np.interp(speed, [0., 10., 25., 40.], [1.6, 1.2, 0.8, 0.6]) * self.dt\n"
+                              "      target = np.clip(v_cruise - speed, -1.2 if sm['controlsState'].forceDecel else -0.5, ACCEL_MAX)\n"
+                              "      self.a_cruise = float(np.clip(target, min(self.a_cruise, a_prev) - step, self.a_cruise + step))\n"
+                              f"    else:\n      {cruise}")
+  return definitions(text, env)
+
+
 def planner_modules(legacy=False, personality_limits=False):
   host_cruise_max = constant(source("openpilot/selfdrive/car/cruise.py"), "V_CRUISE_MAX")
   donor_cruise_max = constant(git_source("openpilot/selfdrive/car/cruise.py"), "V_CRUISE_MAX")
@@ -523,9 +595,10 @@ def planner_modules(legacy=False, personality_limits=False):
   reference = git_source(CORE + "longitudinal_planner.py", LEGACY if legacy else DONOR)
   if personality_limits:
     reference = donor_with_personality_limits(reference)
-  return (definitions(source(CORE + "longitudinal_planner.py"), env),
-          definitions(reference,
-                      env | {"V_CRUISE_MAX": host_cruise_max if legacy else donor_cruise_max}))
+  current = definitions(source(CORE + "longitudinal_planner.py"), model_cruise_env(env))
+  if legacy:
+    return current, synced_non_honda_reference(reference, env)
+  return current, definitions(reference, env | {"V_CRUISE_MAX": donor_cruise_max})
 
 
 @pytest.mark.parametrize("profile", [0, 1, 2])
@@ -593,18 +666,20 @@ def test_planner_donor_with_historical_ceilings_and_polluted_custom_inputs(profi
 @pytest.mark.parametrize("brand,flagged", [("toyota", True), ("hyundai", False), ("unknown", True)])
 @pytest.mark.parametrize("openlong", [False, True])
 @pytest.mark.parametrize("profile", [0, 1, 2, 3])
-def test_non_honda_planner_unchanged_from_pre_mode(brand, flagged, openlong, profile):
+def test_non_honda_planner_matches_synced_pre_mode_reference(brand, flagged, openlong, profile):
   current, legacy = planner_modules(legacy=True)
   cp = car_params(brand, flagged, openlong)
   actual, expected = (m["LongitudinalPlanner"](cp, NS()) for m in (current, legacy))
   rng = np.random.default_rng(810)
   for frame in range(40):
     sm = planner_messages(frame, rng, profile)
+    neutral_model_plan(sm)
     actual.update(sm)
     expected.update(copy.deepcopy(sm))
     for attr in ("output_a_target", "output_should_stop", "a_cruise", "fcw", "allow_throttle"):
       assert getattr(actual, attr) == getattr(expected, attr)
     assert actual.mpc.weights == expected.mpc.weights
+    assert (actual.mpc.v, actual.mpc.a, actual.mpc.source) == (expected.mpc.v, expected.mpc.a, expected.mpc.source)
     assert actual.v_desired_filter.x == expected.v_desired_filter.x
 
 
@@ -693,10 +768,11 @@ def integrated_planner_classes():
   env.update({key: helpers[key] for key in ("get_accel_from_plan", "should_stop")})
   env["AccelBoost"] = definitions(source(MPC + "mvl_accel_boost.py"), env)["AccelBoost"]
   current_env = env | {"V_CRUISE_MAX": constant(source("openpilot/selfdrive/car/cruise.py"), "V_CRUISE_MAX")}
+  current_env["CurveSpeed"] = definitions(source(CORE + "curve_speed.py"), env)["CurveSpeed"]
   current_env["LongitudinalPlannerSP"] = definitions(source(SP + "longitudinal_planner.py"), current_env)["LongitudinalPlannerSP"]
   current_env["MvlLongitudinalPlanner"] = definitions(source(MPC + "mvl_planner.py"), current_env)["MvlLongitudinalPlanner"]
   env["LongitudinalPlannerSP"] = definitions(git_source(SP + "longitudinal_planner.py"), env)["LongitudinalPlannerSP"]
-  return (definitions(source(CORE + "longitudinal_planner.py"), current_env)["LongitudinalPlanner"],
+  return (definitions(source(CORE + "longitudinal_planner.py"), model_cruise_env(current_env))["LongitudinalPlanner"],
           definitions(donor_with_personality_limits(git_source(CORE + "longitudinal_planner.py")), env)["LongitudinalPlanner"])
 
 

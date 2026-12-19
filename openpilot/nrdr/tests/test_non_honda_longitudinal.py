@@ -27,6 +27,9 @@ from openpilot.nrdr.features.longitudinal import policy
 from openpilot.nrdr.features.longitudinal.longitudinal_mpc import apply_standstill_gap
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.mvl_econ import ECON_JERK_FACTOR, ECON_T_FOLLOW
 from openpilot.nrdr.tests.test_mvl_cruise import load_policy
+from openpilot.nrdr.tests.test_mvl_host_parity import (
+  PlannerSPDouble, integrated_planner_classes, integrated_planner_messages, model_cruise_env, neutral_model_plan, synced_non_honda_reference,
+)
 
 ROOT = Path(__file__).resolve().parents[3]
 FIXTURES = Path(__file__).parent / "fixtures" / "longitudinal_baseline"
@@ -75,6 +78,7 @@ def environment(**overrides):
     "fixed_pcm_cruise_enabled": lambda *_: False,
     "mvl_longitudinal_enabled": gate["mvl_longitudinal_enabled"],
     "nrdr_custom_longitudinal_enabled": gate["nrdr_custom_longitudinal_enabled"],
+    "personal_pedal_enabled": lambda cp, _sp: bool(cp.flags & 1048576), "PersonalPedalControl": forbidden,
     "longitudinal_personality": policy.longitudinal_personality,
     "NrdrLongControl": forbidden, "NrdrLongitudinalPlanner": forbidden, "NrdrLongitudinalMpc": forbidden,
     "MvlLongitudinalPlanner": forbidden,
@@ -85,6 +89,7 @@ def environment(**overrides):
     "V_CRUISE_MAX": 145, "V_CRUISE_UNSET": 255,
     "AccelBoostSP": lambda: NS(enabled=False, update_params=lambda: None),
   }
+  env["StopHold"] = definitions(ROOT / (SUNNY + "stop_hold.py"), env)["StopHold"]
   env.update(overrides)
   return env
 
@@ -192,22 +197,9 @@ def test_mpc_costs_inputs_and_fcw_match_baseline(personality, present):
     np.testing.assert_array_equal(a[2], b[2])
 
 
-class FakePlannerSP:
-  def __init__(self, *_):
-    pass
-
-  def update(self, _sm):
-    pass
-
-  def update_targets(self, sm, _v, a, cruise):
-    self.seen_cruise_target = cruise
-    return min(cruise, sm.target_limit), a
-
+class FakePlannerSP(PlannerSPDouble):
   def is_e2e(self, sm):
     return sm['selfdriveState'].experimentalMode
-
-  def apply_accel_boost(self, _sm, e2e_accel, _mpc_accel, _cruise_accel, **_kwargs):
-    return e2e_accel
 
 
 class FakePlannerMpc:
@@ -240,9 +232,11 @@ def planner_pair(**overrides):
   helpers = definitions(ROOT / (CORE + "drive_helpers.py"), environment(ACCELERATION_DUE_TO_GRAVITY=9.81))
   env = environment(LongitudinalMpc=FakePlannerMpc, LongitudinalPlannerSP=FakePlannerSP,
                     T_IDXS_MPC=np.linspace(0., 10., 13), should_stop=helpers['should_stop'],
+                    ACCELERATION_DUE_TO_GRAVITY=9.81,
                     get_accel_from_plan=helpers['get_accel_from_plan'])
   env.update(overrides)
-  return pair(CORE + "longitudinal_planner.py", env)
+  reference = (FIXTURES / "longitudinal_planner.py.txt").read_text(encoding="utf-8")
+  return definitions(ROOT / (CORE + "longitudinal_planner.py"), model_cruise_env(env)), synced_non_honda_reference(reference, env)
 
 
 @pytest.mark.parametrize("brand", ["toyota", "hyundai", "subaru", "unknown"])
@@ -267,6 +261,7 @@ def test_planner_update_matches_baseline(brand, openpilot_long, personality):
                        action=NS(desiredAcceleration=float(rng.uniform(-3., 2.)), shouldStop=frame % 4 == 0)),
             radarState=NS(accel=float(rng.uniform(-3., 2.)), crash_cnt=3 if frame % 9 == 0 else 0))
     sm.target_limit = 18.0 if frame % 4 == 0 else 100.
+    neutral_model_plan(sm)
     baseline_sm = copy.deepcopy(sm)
     baseline_sm['selfdriveState'].personality = min(personality, 2)
     actual.update(sm)
@@ -275,6 +270,7 @@ def test_planner_update_matches_baseline(brand, openpilot_long, personality):
       assert getattr(actual, attr) == getattr(expected, attr), (frame, attr)
     assert actual.v_desired_filter.x == expected.v_desired_filter.x
     assert actual.mpc.weights == expected.mpc.weights
+    assert (actual.mpc.v, actual.mpc.a, actual.mpc.source) == (expected.mpc.v, expected.mpc.a, expected.mpc.source)
     for attr in ('v_desired_trajectory', 'a_desired_trajectory', 'j_desired_trajectory'):
       np.testing.assert_array_equal(getattr(actual, attr), getattr(expected, attr))
 
@@ -285,6 +281,54 @@ def test_honda_planner_still_constructs_nrdr_policy():
   planner = current['LongitudinalPlanner'](cp('honda'), NS())
   assert planner.nrdr is sentinel
   assert planner.mpc.kwargs['nrdr_enabled'] is True
+
+
+@pytest.mark.parametrize("personality", [0, 1, 2, 3])
+def test_model_cruise_boost_exclusion_and_manual_acc_stop_release(personality):
+  # Exercise the real SP overlay as well as the core. Keep lead/cruise ceilings
+  # above the model candidate so any stacked boost is visible on the output.
+  current, _ = integrated_planner_classes()
+  planner = current(cp(), NS(), init_v=10., init_a=1.4)
+  sm = integrated_planner_messages(1, np.random.default_rng(81), personality)
+  sm["selfdriveState"].experimentalMode = True
+  sm["controlsState"].curvature = 0.
+  sm["carState"].vEgo, sm["carState"].standstill = 10., False
+  sm["radarState"].accel = 1.4
+  neutral_model_plan(sm)
+  model = sm["modelV2"]
+  model.position.x[-1] = 200.
+  model.action.desiredAcceleration, model.action.shouldStop = .12, False
+  for _ in range(20):
+    planner.update(sm)
+  assert planner.mpc.source == SOURCE.e2e
+  bias, gain = ((.3, .2), (.15, .1), (0., 0.), (0., 0.))[personality]
+  assert planner.output_a_target == pytest.approx(.12 * (1. + gain) + bias * (1. - (1. / 1.05) ** 20))
+
+  planner.accel_boost_sp.enabled = True
+  planner.accel_boost_sp.update = lambda sm, a, *_: a + .22
+  planner.update(sm)
+  assert planner.output_a_target == pytest.approx(.34)
+  assert planner.accel_boost.bias_filter.x == 0.
+
+  planner.accel_boost_sp.update = forbidden
+  for enabled, lift in ((True, .1), (False, .01)):
+    planner.e2e_set_speed.enabled, planner.e2e_set_speed.lift = enabled, lift
+    planner.e2e_set_speed.update = lambda sm, a, *_: a + planner.e2e_set_speed.lift
+    planner.update(sm)
+    assert planner.output_a_target == pytest.approx(.12 + lift)
+
+  planner.e2e_set_speed.lift = 0.
+  planner.accel_boost_sp.enabled = False
+  model.action.shouldStop = True
+  planner.update(sm)
+  assert planner.output_should_stop
+  sm["selfdriveState"].experimentalMode = False
+  model.action.desiredAcceleration = -2.
+  for stop in (True, False):
+    planner.update(sm)
+    assert planner.output_should_stop == stop
+    assert planner.output_a_target > 0. and planner.mpc.source != SOURCE.e2e
+    assert planner.accel_boost.bias_filter.x == 0.
 
 
 def test_dec_retirement_does_not_leave_a_second_mode_authority():
@@ -341,6 +385,7 @@ def test_sunny_planner_selects_baseline_sla_and_resolver():
                     NrdrSpeedLimitAssist=forbidden, get_active_bundle=lambda: None, E2EAlertsHelper=lambda: object())
   module = definitions(ROOT / (SUNNY + 'longitudinal_planner.py'), env)
   planner = module['LongitudinalPlannerSP'](cp(), NS(), object())
+  assert isinstance(planner.stop_hold, env["StopHold"])
   assert planner.sla is baseline_sla
   assert planner.resolver.nrdr_enabled is False
 

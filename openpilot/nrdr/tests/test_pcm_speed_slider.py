@@ -35,7 +35,7 @@ def slider(compact=False):
     pass
   rl = NS(Rectangle=lambda x, y, width, height: NS(x=x, y=y, width=width, height=height),
           check_collision_point_rec=lambda p, r: r.x <= p.x <= r.x + r.width and r.y <= p.y <= r.y + r.height,
-          Vector2=lambda *a: a, Color=lambda *a: a, WHITE=1, GRAY=2, DARKGRAY=3,
+          Vector2=lambda x, y: NS(x=x, y=y), Color=lambda *a: a, WHITE=1, GRAY=2, DARKGRAY=3,
           draw_rectangle_rounded=noop, draw_line_ex=noop, draw_circle=noop)
   env = {"ItemAction": Action, "rl": rl, "ui_state": ui, "mvl_pcm_deadzone_available": mvl_pcm_deadzone_available,
          "saved_pcm_speed_deadzone": saved_pcm_speed_deadzone, "save_pcm_speed_deadzone": save_pcm_speed_deadzone,

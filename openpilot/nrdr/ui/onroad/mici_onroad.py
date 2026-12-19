@@ -1,4 +1,4 @@
-import pyray as rl
+import raylib_nb as rl
 from openpilot.nrdr.ui.onroad.lateral_state import lateral_control_kind
 
 from openpilot.selfdrive.ui.mici.onroad import SIDE_PANEL_WIDTH
@@ -40,12 +40,14 @@ class NrdrConfidenceBall(ConfidenceBall):
   def _render(self, rect):
     if not ui_state.nrdr_developer_sidebar:
       return super()._render(rect)
+    if self._hidden:
+      return
 
     radius = 24
     x = self._rect.x + self._rect.width - SIDE_PANEL_WIDTH - radius - 16
     y = self._rect.y + radius + 36
 
-    if ui_state.status == UIStatus.ENGAGED or self._demo:
+    if ui_state.status == UIStatus.ENGAGED:
       if self._confidence_filter.x > 0.5:
         top = rl.Color(0, 255, 204, 255)
         bottom = rl.Color(0, 255, 38, 255)
@@ -56,7 +58,7 @@ class NrdrConfidenceBall(ConfidenceBall):
         top = rl.Color(255, 0, 21, 255)
         bottom = rl.Color(255, 0, 89, 255)
     elif ui_state.status in (UIStatus.LAT_ONLY, UIStatus.LONG_ONLY):
-      top = bottom = self.get_lat_long_dot_color()
+      top = bottom = self.MADS_DOT_COLORS[ui_state.status]
     elif ui_state.status == UIStatus.OVERRIDE:
       top = rl.Color(255, 255, 255, 255)
       bottom = rl.Color(82, 82, 82, 255)
@@ -131,14 +133,17 @@ class NrdrDriverStateRenderer(DriverStateRenderer):
     super().__init__()
     self.view = view
 
-  def set_should_draw(self, _):
-    super().set_should_draw(ui_state.status != UIStatus.DISENGAGED or ui_state.always_on_dm)
+  def set_should_draw(self, should_draw):
+    super().set_should_draw(should_draw and (ui_state.status != UIStatus.DISENGAGED or ui_state.always_on_dm))
 
-  def set_position(self, _x, _y):
+  def set_position(self, x, y):
+    if not self.view.draw_camera_overlays:
+      return super().set_position(x, y)
     size = self.BASE_SIZE
+    camera = self.view._content_rect
     super().set_position(
-      self.view._rect.x + self.view._rect.width - SIDE_PANEL_WIDTH - size - 16,
-      self.view._rect.y + self.view._rect.height - size - 16,
+      camera.x + camera.width - SIDE_PANEL_WIDTH - size - 16,
+      camera.y + camera.height - size - 16,
     )
 
 
@@ -146,6 +151,7 @@ class NrdrAugmentedRoadView(AugmentedRoadView):
   def __init__(self, *args, **kwargs):
     super().__init__(*args, **kwargs)
     self._confidence_ball = NrdrConfidenceBall()
+    self.draw_camera_overlays = False
     self._driver_state_renderer = NrdrDriverStateRenderer(self)
     self._strip_dev_ui = StripDevUiRenderer()
 
@@ -154,4 +160,10 @@ class NrdrAugmentedRoadView(AugmentedRoadView):
     alert_type = alert_to_render.alert_type if alert_to_render is not None else ''
     self._confidence_ball.set_visible(ui_state.nrdr_confidence_ball and _confidence_ball_visible(alert_type))
     super()._render(rect)
-    self._strip_dev_ui.render(self.rect)
+
+  def _render_left_panel(self, show_navigation: bool):
+    # Navigation owns the right edge. During alerts keep driver monitoring in the dedicated left column.
+    self.draw_camera_overlays = ui_state.started and not show_navigation and self._hud_renderer._can_draw_top_icons
+    super()._render_left_panel(show_navigation)
+    if self.draw_camera_overlays:
+      self._strip_dev_ui.render(self._content_rect)

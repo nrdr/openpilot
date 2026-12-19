@@ -9,14 +9,14 @@ from pathlib import Path
 
 from openpilot.common.file_chunker import open_file_chunked
 
-TINYGRAD_RUNTIME_REF = "fe5d3169ba4f41d0947ad174925f413cbea9d056"
+TINYGRAD_RUNTIME_REF = "8ece463716190a5ccc93d6a0f3894b97f726eae2"
 # The current sunnypilot catalogs publish SPTGPLN1 kernels, not tinygrad objects.
 PLAIN_ARTIFACT_REFS = frozenset(("5d186bdb43c2bcc6c56b6ececf427c34bada0de9", "52e8c3e840b44de2ac9e98a0a1484fa09caf0064"))
-ARTIFACT_ABI = "generic-onnx-warp-v1"
+ARTIFACT_ABI = "generic-onnx-warp-v2"
 _MANIFEST = Path(__file__).resolve().parents[2] / "config" / "model_artifacts.json"
 
-__all__ = ("ARTIFACT_ABI", "TINYGRAD_RUNTIME_REF", "ModelAdmissionError", "admit_default_artifact",
-           "admit_selected_artifact", "artifact_sha256", "runtime_provenance", "write_artifact_record")
+__all__ = ("ARTIFACT_ABI", "PLAIN_ARTIFACT_REFS", "TINYGRAD_RUNTIME_REF", "ModelAdmissionError", "admit_default_artifact",
+           "admit_selected_artifact", "artifact_sha256", "runtime_provenance", "verified_rebuild_bundles", "write_artifact_record")
 
 
 class ModelAdmissionError(RuntimeError):
@@ -57,15 +57,22 @@ def _matching_artifact(path: Path, record: dict, *, camera: tuple[int, int] | No
 def admit_default_artifact(path: str | Path, *, device: str | None = None) -> Path:
   path = Path(path)
   manifest = runtime_provenance()
+  # Stock and fused Chestnut warps share basenames but not formats or bytes.
+  # Never let a compiler sidecar replace a pinned upstream binary.
+  portable = path.parts[-3:-1] == ("modeld_v2", "models")
+  expected = manifest.get("portable_warps" if portable else "precompiled", {}).get(path.name)
+  if portable or expected:
+    if expected and artifact_sha256(path) == expected:
+      return path
+    raise ModelAdmissionError(f"Unrecognized or mismatched pinned model artifact: {path.name}")
   record = _read_record(Path(str(path) + ".nrdr-abi.json"))
   if record and _matching_artifact(path, record, device=device):
     source_name = {'driving_tinygrad.pkl': 'driving_supercombo.onnx', 'dmonitoring_model_tinygrad.pkl': 'dmonitoring_model.onnx'}.get(path.name)
     expected_source = manifest.get('source_models', {}).get(source_name, {}).get('sha256')
-    if expected_source is None or record.get('source_sha256') == expected_source:
+    if '_warp_' in path.name and record.get("camera") != [int(n) for n in path.name.split('_')[-2].split('x')]:
+      raise ModelAdmissionError(f"Warp camera mismatch: {path.name}")
+    if source_name is None or (expected_source and record.get('source_sha256') == expected_source):
       return path
-  expected = manifest.get("precompiled", {}).get(path.name)
-  if expected and artifact_sha256(path) == expected:
-    return path
   raise ModelAdmissionError(f"Rebuild required for {path.name}: no matching {ARTIFACT_ABI} provenance")
 
 
@@ -98,7 +105,7 @@ def admit_selected_artifact(path: str | Path, bundle, camera: tuple[int, int], *
   # Prefer an already-verified local rebuild above. New downloads use upstream's
   # portable loader, which verifies their embedded reference outputs at load.
   from openpilot.sunnypilot.modeld_v2.helpers import is_plain_artifact
-  if is_plain_artifact(path) and artifact_sha256(path) == source_sha:
+  if compiler_ref in PLAIN_ARTIFACT_REFS and is_plain_artifact(path) and artifact_sha256(path) == source_sha:
     return path
   raise ModelAdmissionError(
     f"Selected model {bundle.displayName} retained but not admitted for tinygrad {TINYGRAD_RUNTIME_REF}; " +
@@ -132,6 +139,8 @@ def verified_rebuild_bundles(model_root: str | Path, camera: tuple[int, int]) ->
     if trial["device"] != "QCOM" or trial["camera"] != list(camera):
       continue
     bundle = trial["catalog_bundle"]
+    if bundle["tinygrad_ref"] != TINYGRAD_RUNTIME_REF:
+      continue  # Keep the old trial pinned, but never offer its incompatible pickle.
     artifact = bundle["models"][0]["artifact"]
     path = root / artifact["file_name"]
     try:

@@ -3,7 +3,7 @@ import subprocess
 import time
 from zoneinfo import ZoneInfo
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.selfdrive.ui.mici.layouts.home import HOME_PADDING
 from openpilot.selfdrive.ui.ui_state import ui_state

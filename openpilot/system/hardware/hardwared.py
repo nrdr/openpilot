@@ -36,7 +36,6 @@ from openpilot.nrdr.features.services.hardware import apply_startup_policy, init
 ThermalStatus = log.DeviceState.ThermalStatus
 NetworkType = log.DeviceState.NetworkType
 NetworkStrength = log.DeviceState.NetworkStrength
-CURRENT_TAU = 15.   # 15s time constant
 TEMP_TAU = 5.   # 5s time constant
 DISCONNECT_TIMEOUT = 5.  # wait 5 seconds before going offroad after disconnect so you get an alert
 PANDA_STATES_TIMEOUT = round(1000 / SERVICE_LIST['pandaStates'].frequency * 1.5)  # 1.5x the expected pandaState frequency
@@ -47,9 +46,10 @@ SLOW_HARDWARE_STAGE_LOG_INTERVAL = 10.0
 NONCRITICAL_TELEMETRY_ERROR_LOG_INTERVAL = 10.0
 
 class Chestnut:
-  # flash offroad, modeld ignores chestnut until the product string matches
+  # flash before going onroad, modeld ignores chestnut until the product string matches
   MAX_ATTEMPTS = 3
   RETRY_INTERVAL = 20.
+  STARTUP_TIMEOUT = 30.
 
   def __init__(self):
     self.thread: threading.Thread | None = None
@@ -57,6 +57,10 @@ class Chestnut:
     self.last_attempt = 0.
     self.flashed = False
     self.mismatch = False
+
+  @property
+  def flashing(self) -> bool:
+    return self.thread is not None and self.thread.is_alive() and time.monotonic() - self.last_attempt < self.STARTUP_TIMEOUT
 
   @property
   def failed(self) -> bool:
@@ -79,7 +83,7 @@ class Chestnut:
       return
     if self.thread is not None and self.thread.is_alive():
       return
-    if time.monotonic() - self.last_attempt < self.RETRY_INTERVAL:
+    if self.attempts > 0 and time.monotonic() - self.last_attempt < self.RETRY_INTERVAL:
       return
 
     self.attempts += 1
@@ -187,9 +191,7 @@ def refresh_startup_conditions(started_ts: float | None, params: Params, startup
   apply_startup_policy(startup_conditions)
   stage_started = log_slow_hardware_stage("main", "apply_startup_policy", stage_started, last_slow_stage_log, False, frame)
   startup_conditions["not_driver_view"] = not params.get_bool("IsDriverViewEnabled")
-  stage_started = log_slow_hardware_stage("main", "driver_view", stage_started, last_slow_stage_log, False, frame)
-  startup_conditions["device_booted"] = startup_conditions.get("device_booted", False) or HARDWARE.booted()
-  return log_slow_hardware_stage("main", "device_booted", stage_started, last_slow_stage_log, False, frame)
+  return log_slow_hardware_stage("main", "driver_view", stage_started, last_slow_stage_log, False, frame)
 
 
 def log_slow_hardware_stage(thread: str, stage: str, stage_started: float, last_logged: dict[str, float],
@@ -409,7 +411,7 @@ def hardware_thread(end_event, hw_queue, telemetry_queue) -> None:
     network_strength=NetworkStrength.unknown,
     network_stats={'wwanTx': -1, 'wwanRx': -1},
     modem_temps=[],
-    usb_state=[],
+    usb_state=get_usb_state(),
   )
   last_telemetry_state = NoncriticalTelemetryState(
     free_space_percent=100.,
@@ -428,6 +430,7 @@ def hardware_thread(end_event, hw_queue, telemetry_queue) -> None:
   engaged_prev = False
   pwrsave = False
   github_runner_sufficient_voltage_prev: bool | None = None
+  network_metered_prev: bool | None = None
   offroad_cycle_count = 0
 
   params = Params()
@@ -445,8 +448,13 @@ def hardware_thread(end_event, hw_queue, telemetry_queue) -> None:
   chestnut = Chestnut()
   chestnut_status = ChestnutStatus()
   branch = get_short_branch()
-  build_metadata = get_build_metadata()
   last_slow_stage_log: dict[str, float] = {}
+
+  build_metadata = get_build_metadata()
+  is_unsupported_combo = COMMA_HARDWARE and HARDWARE.get_device_type() == "tici" and build_metadata.channel_type != "tici"
+  startup_conditions["not_tici"] = not is_unsupported_combo
+  onroad_conditions["not_tici"] = not is_unsupported_combo
+  set_offroad_alert_if_changed("Offroad_TiciSupport", is_unsupported_combo, extra_text=build_metadata.channel)
 
   while not end_event.is_set():
     stage_started = time.monotonic()
@@ -522,7 +530,7 @@ def hardware_thread(end_event, hw_queue, telemetry_queue) -> None:
     chestnut.update(started_ts is None, last_hw_state.usb_state)
     chestnut_state = sm["chestnutState"]
     chestnut_valid = sm.alive["chestnutState"] and sm.valid["chestnutState"]
-    chestnut_status.update(started_ts is None, branch, last_hw_state.usb_state, chestnut.failed,
+    chestnut_status.update(started_ts is None or not onroad_conditions["ignition"], branch, last_hw_state.usb_state, chestnut.failed,
                            params.get_bool("ChestnutLoading"), params.get("ChestnutActive"),
                            chestnut_state if chestnut_valid else None, set_offroad_alert_if_changed)
     stage_started = log_slow_hardware_stage("main", "display_usb_chestnut", stage_started, last_slow_stage_log,
@@ -569,6 +577,8 @@ def hardware_thread(end_event, hw_queue, telemetry_queue) -> None:
     # must be at an engageable thermal band to go onroad
     startup_conditions["device_temp_engageable"] = thermal_status < ThermalStatus.overheated
 
+    startup_conditions["not_flashing_chestnut"] = not chestnut.flashing
+
     # user-forced status
     offroad_mode = params.get_bool("OffroadMode")
     stage_started = log_slow_hardware_stage("main", "offroad_mode", stage_started, last_slow_stage_log,
@@ -576,18 +586,10 @@ def hardware_thread(end_event, hw_queue, telemetry_queue) -> None:
     startup_conditions["not_always_offroad"] = not offroad_mode
     onroad_conditions["not_always_offroad"] = not offroad_mode
 
-    # if an unsupported device and branch is detected, going onroad is blocked
-    # only allow going onroad when:
-    # - TIZI, or
-    # - TICI and channel_type is "tici"
-    is_unsupported_combo = COMMA_HARDWARE and msg.deviceState.deviceType == "tici" and build_metadata.channel_type != "tici"
-    startup_conditions["not_tici"] = not is_unsupported_combo
-    onroad_conditions["not_tici"] = not is_unsupported_combo
-    set_offroad_alert_if_changed("Offroad_TiciSupport", is_unsupported_combo, extra_text=build_metadata.channel)
     # a JetLink the user turned on that cannot come up is otherwise silently absent; None while the link is off
     jetlink_error = jetlink_adapter.reason()
     set_offroad_alert_if_changed("Offroad_JetlinkUnavailable", jetlink_error is not None, extra_text=jetlink_error)
-    stage_started = log_slow_hardware_stage("main", "tici_alert", stage_started, last_slow_stage_log,
+    stage_started = log_slow_hardware_stage("main", "jetlink_alert", stage_started, last_slow_stage_log,
                                             started_ts is not None, sm.frame)
 
     # if the temperature enters the danger zone, go offroad to cool down
@@ -751,7 +753,8 @@ def hardware_thread(end_event, hw_queue, telemetry_queue) -> None:
         except Exception:
           cloudlog.exception("failed to save offroad status")
 
-    params.put_bool("NetworkMetered", msg.deviceState.networkMetered)
+    # a param write is a file write and two fsyncs, which keep the storage from going idle. only write on change
+    network_metered_prev = put_bool_on_edge(params, "NetworkMetered", msg.deviceState.networkMetered, network_metered_prev)
 
     now_ts = time.monotonic()
     if off_ts:

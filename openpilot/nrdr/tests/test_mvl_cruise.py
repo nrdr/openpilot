@@ -1,7 +1,7 @@
 """Pinned-donor cruise limits/authority with saved button preferences and SLA.
 
 No device I/O. Source fixtures are blob-verified by test_mvl_host_parity.
-Low-speed SET (<40 kph), including standstill, restores donor's fixed floor40.
+SET keeps the donor's 40 kph minimum unless a higher initial speed is requested.
 Native PCM-owned targets/sentinels and engagement guards are never overridden.
 """
 import ast
@@ -131,8 +131,8 @@ def test_entire_button_update_matches_donor_with_saved_preferences_and_sla(pcm_s
   assert actual.v_cruise_max == 145
   for helper in (actual, expected):
     helper.v_cruise_kph = helper.v_cruise_cluster_kph = 70.
-  # Saved cruise preferences supersede stale cached values, while unrelated
-  # HUD/initial-speed settings still cannot acquire MVL target authority.
+  # Saved increments supersede stale cached values. Initial speed is passed
+  # by card on engagement, never read in the button update loop.
   actual.custom_acc_enabled, actual.short_increment, actual.long_increment = False, 10, 10
   for frame in range(420):
     button = Button.accelCruise if frame < 210 else Button.decelCruise
@@ -203,8 +203,8 @@ def test_initialization_at_or_above_40_matches_donor_default(speed, experimental
 
 
 @pytest.mark.parametrize("speed", [0., 1., 8., 15., 25., 39.])
-@pytest.mark.parametrize("caller_argument", [False, True, 40, 140])
-def test_low_speed_set_restores_donor_40_floor_ignoring_host_boolean_or_saved_target(speed, caller_argument):
+@pytest.mark.parametrize("caller_argument", [False, True, 0, 25, 40])
+def test_low_speed_set_keeps_donor_minimum_for_legacy_boolean_or_lower_target(speed, caller_argument):
   current, _ = module(forbid_nrdr=True)
   helper = current["VCruiseHelper"](cp(), NS(pcmCruiseSpeed=True))
   helper.initialize_v_cruise(state(speed / 3.6, button=Button.decelCruise), caller_argument)
@@ -212,17 +212,33 @@ def test_low_speed_set_restores_donor_40_floor_ignoring_host_boolean_or_saved_ta
   assert helper.v_cruise_cluster_kph == helper.v_cruise_kph
 
 
+@pytest.mark.parametrize("speed", [0., 15., 39., 72.4, 100.7, 160.])
+@pytest.mark.parametrize("initial_speed", [0, 30, 80, 140, 165])
+def test_explicit_initial_speed_matches_pinned_mvl(speed, initial_speed):
+  cs = state(speed / 3.6, button=Button.decelCruise)
+  current, params = module(values=POLLUTED, forbid_nrdr=True)
+  donor, _ = module(DONOR)
+  actual, expected = (m["VCruiseHelper"](cp(), NS(pcmCruiseSpeed=True)) for m in (current, donor))
+  params.calls.clear()
+  actual.initialize_v_cruise(cs, initial_speed)
+  expected.initialize_v_cruise(cs, initial_speed)
+  assert actual.v_cruise_kph == actual.v_cruise_cluster_kph == expected.v_cruise_kph
+  assert 40 <= actual.v_cruise_kph <= 145
+  assert not params.calls
+
+
 @pytest.mark.parametrize("last", [8., 30., 100., 145.])
-def test_resume_restores_only_initialized_speed(last):
+@pytest.mark.parametrize("initial_speed", [True, 0, 140])
+def test_resume_restores_only_initialized_speed(last, initial_speed):
   current, _ = module(forbid_nrdr=True)
   helper = current["VCruiseHelper"](cp(), NS(pcmCruiseSpeed=True))
   helper.v_cruise_kph, helper.v_cruise_kph_last = last, last
-  helper.initialize_v_cruise(state(0., button=Button.resumeCruise), True)
+  helper.initialize_v_cruise(state(0., button=Button.resumeCruise), initial_speed)
   assert helper.v_cruise_kph == last
   fresh = current["VCruiseHelper"](cp(), NS(pcmCruiseSpeed=True))
   fresh.v_cruise_kph_last = 120.
-  fresh.initialize_v_cruise(state(0., button=Button.resumeCruise), True)
-  assert fresh.v_cruise_kph == 40.
+  fresh.initialize_v_cruise(state(0., button=Button.resumeCruise), initial_speed)
+  assert fresh.v_cruise_kph == (140 if initial_speed == 140 else 40)
 
 
 @pytest.mark.parametrize("speed", [-1., 0., 25., 44.5])
@@ -236,6 +252,19 @@ def test_native_pcm_ownership_and_sentinels_match_donor(speed):
     assert (helper.v_cruise_kph, helper.v_cruise_cluster_kph) == previous
   assert helpers[0].v_cruise_kph == helpers[1].v_cruise_kph
   assert helpers[0].v_cruise_cluster_kph == helpers[1].v_cruise_cluster_kph
+
+
+@pytest.mark.parametrize("metric", [False, True])
+@pytest.mark.parametrize("speed,initial_speed,target", [(0., True, 0.), (23.4, 0, 23.4), (25., 80, 80.), (83.7, 80, 83.7), (25., 200, 169.)])
+def test_non_mvl_set_keeps_honda_cluster_rounding(metric, speed, initial_speed, target):
+  current, params = module(values=POLLUTED)
+  helper = current["VCruiseHelper"](cp(mvl=False), NS(pcmCruiseSpeed=True))
+  cs = state(speed / 3.6, button=Button.decelCruise)
+  helper.update_v_cruise(cs, False, metric)
+  params.calls.clear()
+  helper.initialize_v_cruise(cs, initial_speed)
+  assert helper.v_cruise_kph == helper.v_cruise_cluster_kph == helper.nrdr.initial_speed(target)
+  assert not params.calls
 
 
 @pytest.mark.parametrize("brand,openlong,mvl", [("toyota", True, True), ("honda", True, False), ("honda", False, True)])
@@ -253,11 +282,13 @@ def test_non_mvl_matches_pre_change_helper(brand, openlong, mvl, metric):
     assert helpers[0].v_cruise_cluster_kph == helpers[1].v_cruise_cluster_kph
 
 
-def test_pinned_caller_and_defaults_explain_boolean_adapter():
+def test_card_passes_configured_initial_speed_with_zero_host_default():
   donor_card = git_source("openpilot/selfdrive/car/card.py")
   host_card = source("openpilot/selfdrive/car/card.py")
   assert "initialize_v_cruise(self.CS_prev, self.initial_cruise_speed)" in donor_card
-  assert "initialize_v_cruise(self.CS_prev, self.experimental_mode)" in host_card
+  assert "initialize_v_cruise(self.CS_prev, self.initial_cruise_speed)" in host_card
+  assert 'self.initial_cruise_speed = self.params.get("InitialCruiseSpeedKph", return_default=True)' in host_card
+  assert '{"InitialCruiseSpeedKph", {PERSISTENT, INT, "0"}}' in source("openpilot/common/params_keys.h")
   keys = git_source("openpilot/common/params_keys.h")
   for text in ('{"InitialCruiseSpeedKph", {PERSISTENT, INT, "40"}}',
                '{"CustomAccIncrementsEnabled", {PERSISTENT | BACKUP, BOOL, "0"}}'):

@@ -7,7 +7,9 @@ See the LICENSE.md file in the root directory for more details.
 
 from openpilot.common.params import Params
 from openpilot.common.test import OpenpilotTestCase
-from openpilot.sunnypilot.system.params_migration import _migrate_lane_guidance_mode, _migrate_model_bundle_slots
+from openpilot.sunnypilot.system.params_migration import (
+  TORQUE_CONTROL_TUNE_MIGRATION_VERSION, _migrate_lane_guidance_mode, _migrate_model_bundle_slots, _migrate_torque_control_tune,
+)
 
 
 class TestModelBundleSlotMigration(OpenpilotTestCase):
@@ -71,3 +73,45 @@ class TestLaneGuidanceModeMigration(OpenpilotTestCase):
     _migrate_lane_guidance_mode(self.params)
     assert self.params.get("LaneGuidanceMode") == 0
     assert self.params.get_bool("LaneCentering") is False
+
+
+class TestTorqueControlTuneMigration(OpenpilotTestCase):
+  def test_clears_seeded_v0(self):
+    params = Params()
+    params.put("TorqueControlTune", 0.0, block=True)
+    _migrate_torque_control_tune(params)
+    assert params.get("TorqueControlTune") is None
+    assert params.get("TorqueControlTuneMigrated") == TORQUE_CONTROL_TUNE_MIGRATION_VERSION
+
+  def test_keeps_v0_with_enforce_torque(self):
+    params = Params()
+    params.put_bool("EnforceTorqueControl", True, block=True)
+    params.put("TorqueControlTune", 0.0, block=True)
+    _migrate_torque_control_tune(params)
+    assert params.get("TorqueControlTune") == 0.0
+    assert params.get("TorqueControlTuneMigrated") == TORQUE_CONTROL_TUNE_MIGRATION_VERSION
+
+  def test_keeps_v1(self):
+    params = Params()
+    params.put("TorqueControlTune", 1.0, block=True)
+    _migrate_torque_control_tune(params)
+    assert params.get("TorqueControlTune") == 1.0
+
+  def test_keeps_v0_from_nrdr_torque_profiles(self):
+    params = Params()
+    for key, value in (("NrdrVehicleDefaultsApplied", {"HONDA_CLARITY": 1}), ("NrdrSuggestedSettings", True),
+                       ("NrdrCarHandcraftedInfo", "Last applied: Suggested PTM settings")):
+      params.remove("TorqueControlTuneMigrated")
+      params.put(key, value, block=True)
+      params.put("TorqueControlTune", 0.0, block=True)
+      _migrate_torque_control_tune(params)
+      assert params.get("TorqueControlTune") == 0.0
+      assert params.get("TorqueControlTuneMigrated") == TORQUE_CONTROL_TUNE_MIGRATION_VERSION
+      params.remove(key)
+
+  def test_v0_chosen_after_migration_stays(self):
+    params = Params()
+    _migrate_torque_control_tune(params)
+    params.put("TorqueControlTune", 0.0, block=True)
+    _migrate_torque_control_tune(params)
+    assert params.get("TorqueControlTune") == 0.0

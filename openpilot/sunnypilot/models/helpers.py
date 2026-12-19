@@ -25,7 +25,7 @@ ACTIVE_BUNDLE_KEYS = {
   "qcom": "ModelManager_ActiveBundle",
   "chestnut": "ModelManager_ActiveBundleChestnut",
 }
-_LAST_VALIDATED_RAW: dict[str, dict | None] = {}
+_LAST_VALIDATED_RAW: dict[str, tuple] = {}
 
 
 def _compute_hash(file_path: str) -> str | None:
@@ -33,7 +33,7 @@ def _compute_hash(file_path: str) -> str | None:
   try:
     with open_file_chunked(file_path) as file:
       return hashlib.file_digest(file, "sha256").hexdigest().lower()
-  except FileNotFoundError:
+  except (OSError, ValueError):
     return None
 
 
@@ -55,22 +55,41 @@ def is_bundle_version_compatible(bundle: dict) -> bool:
 
 
 def _bundle_artifacts(bundle: custom.ModelManagerSP.ModelBundle) -> list[tuple[str, str]]:
-  artifacts = []
   from openpilot.common.file_chunker import get_chunk_name
-  for model in getattr(bundle, 'models', []) or []:
-    for artifact in (getattr(model, 'artifact', None),):
-      if artifact and getattr(artifact, 'fileName', None):
-        if len(artifact.chunks) > 0:
-          for i, chunk in enumerate(artifact.chunks):
-            chunk_name = get_chunk_name(artifact.fileName, i, len(artifact.chunks))
-            if getattr(chunk, 'sha256', None):
-              artifacts.append((chunk_name, chunk.sha256))
-        else:
-          if getattr(artifact, 'downloadUri', None):
-            sha256 = getattr(artifact.downloadUri, 'sha256', None)
-            if sha256:
-              artifacts.append((artifact.fileName, sha256))
+  artifacts = []
+  for model in bundle.models:
+    artifact = model.artifact
+    if artifact.fileName:
+      artifacts.append((artifact.fileName, artifact.downloadUri.sha256))
+      artifacts.extend((get_chunk_name(artifact.fileName, i, len(artifact.chunks)), chunk.sha256)
+                       for i, chunk in enumerate(artifact.chunks))
   return artifacts
+
+
+def _local_artifact_state(bundle) -> tuple:
+  # Recheck replacements and repairs without hashing an entire model every tick.
+  from openpilot.common.file_chunker import get_manifest_path
+  root = Paths.model_root()
+  paths = [os.path.join(root, name) for name, _ in _bundle_artifacts(bundle)]
+  paths.extend(get_manifest_path(os.path.join(root, m.artifact.fileName)) for m in bundle.models if m.artifact.chunks)
+  state = []
+  for path in paths:
+    try:
+      st = os.stat(path)
+      state.append((st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns))
+    except OSError:
+      state.append(None)
+  return tuple(state)
+
+
+def _matching_bundle(active_bundle, available_bundles):
+  for bundle in available_bundles:
+    if active_bundle.ref and bundle.ref:
+      if active_bundle.ref == bundle.ref:
+        return bundle
+    elif active_bundle.internalName == bundle.internalName:
+      return bundle
+  return None
 
 
 def _bundle_is_valid_locally(bundle: custom.ModelManagerSP.ModelBundle) -> bool:
@@ -84,16 +103,7 @@ def _bundle_needs_reset(active_bundle: custom.ModelManagerSP.ModelBundle, availa
     return False
 
   if available_bundles is not None:
-    matching_bundle = None
-    for bundle in available_bundles:
-      if active_bundle.ref and bundle.ref:
-        if active_bundle.ref == bundle.ref:
-          matching_bundle = bundle
-          break
-      elif active_bundle.internalName == bundle.internalName:
-        matching_bundle = bundle
-        break
-
+    matching_bundle = _matching_bundle(active_bundle, available_bundles)
     if matching_bundle is None:
       return True
     if active_bundle.minimumSelectorVersion != matching_bundle.minimumSelectorVersion:
@@ -155,22 +165,23 @@ def resolve_bundle_by_ref(
 
 
 def _validate_active_bundle(params: Params, source: str, available_bundles: list[custom.ModelManagerSP.ModelBundle] | None = None) -> None:
-  global _LAST_VALIDATED_RAW
-
   key = ACTIVE_BUNDLE_KEYS[source]
   raw_bundle = params.get(key)
   if not raw_bundle:
-    return
-
-  if _LAST_VALIDATED_RAW.get(key) == raw_bundle:
+    _LAST_VALIDATED_RAW.pop(key, None)
     return
 
   active_bundle = _parse_active_bundle(raw_bundle)
+  matching = _matching_bundle(active_bundle, available_bundles) if active_bundle and available_bundles else None
+  # Unavailable catalog, missing entry and a changed entry are distinct. Cache
+  # failed checks too; this is diagnostic only, never model execution admission.
+  state = (raw_bundle, available_bundles is not None, matching.to_dict() if matching else None,
+           _local_artifact_state(active_bundle) if active_bundle else None)
+  if _LAST_VALIDATED_RAW.get(key) == state:
+    return
   if active_bundle is None or _bundle_needs_reset(active_bundle, available_bundles):
     cloudlog.error(f"Active model bundle for {source} needs repair/migration; selection retained, not reset to default")
-    _LAST_VALIDATED_RAW[key] = None
-  else:
-    _LAST_VALIDATED_RAW[key] = raw_bundle
+  _LAST_VALIDATED_RAW[key] = state
 
 
 def validate_active_bundles(params: Params, source_bundles: dict[str, list[custom.ModelManagerSP.ModelBundle]]) -> None:

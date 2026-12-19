@@ -9,11 +9,13 @@ import uuid
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.common.params import (
   Params,
+  ParamsBuffer,
   ParamKeyFlag,
   UnknownKeyName,
   _copy_string,
   params_key_at,
   params_key_has_flag_at,
+  params_keys_by_flag,
   params_keys_size,
 )
 
@@ -179,6 +181,8 @@ class TestParams(OpenpilotTestCase):
       assert actual == expected
       assert len(actual) == len(set(actual))
       assert all(b"\0" not in key and key.decode("utf-8") for key in actual)
+      for key in actual:
+        self.params.check_key(key)
 
     combined_flag = ParamKeyFlag.BACKUP | ParamKeyFlag.CLEAR_ON_MANAGER_START
     any_match = self.params.all_keys(combined_flag)
@@ -192,6 +196,13 @@ class TestParams(OpenpilotTestCase):
     assert self.params.all_keys(ParamKeyFlag.ALL) == all_keys
 
     backup_keys = self.params.all_keys(ParamKeyFlag.BACKUP)
+    assert b"LongitudinalPersonality" in backup_keys
+    assert b"ExperimentalMode" in backup_keys
+    assert b"ExperimentalModeConfirmed" in backup_keys
+    assert b"HondaLiveLearningGas" in backup_keys
+    assert b"ToyotaEnhancedBsm" in backup_keys
+    assert b"ToyotaTSS2Smooth" in backup_keys
+    assert b"CarParams" not in backup_keys
     assert b"Mads" in backup_keys
     assert b"TorqueParamsOverrideLatAccelFactor" in backup_keys
     assert b"AccessToken" not in backup_keys
@@ -224,6 +235,16 @@ class TestParams(OpenpilotTestCase):
       for flag in _FLAG_VALUES.values():
         assert params_key_has_flag_at(self.params.p, index, flag) == bool(_REGISTRY_KEY_FLAGS[key] & flag)
 
+  def test_params_key_flag_bulk_abi(self):
+    flag = int(ParamKeyFlag.BACKUP)
+    expected = self.params.all_keys(flag)
+    assert params_keys_by_flag(self.params.p, flag, None, 0) == len(expected)
+    buf = (ParamsBuffer * 3)()
+    assert params_keys_by_flag(self.params.p, flag, buf, 2) == len(expected)
+    assert buf[2].data is None
+    self.params.all_keys(ParamKeyFlag.DONT_LOG)
+    assert [_copy_string(buf[i]) for i in range(2)] == expected[:2]
+
   def test_params_default_value(self):
     self.params.remove("LanguageSetting")
     self.params.remove("LongitudinalPersonality")
@@ -236,6 +257,10 @@ class TestParams(OpenpilotTestCase):
     assert self.params.get("LiveParametersV2") is None
     assert self.params.get("LiveParametersV2", return_default=True) is None
     assert self.params.get_default_value("DisablePowerDown") is True
+    assert self.params.get_default_value("InitialCruiseSpeedKph") == 0
+    assert self.params.get_default_value("ToyotaEnhancedBsm") is False
+    assert self.params.get_default_value("ToyotaTSS2Smooth") is False
+    assert self.params.get_default_value("TorqueControlTune") is None
     assert self.params.get_default_value("HondaBoschARadar") is True
     assert self.params.get_default_value("NrdrHandcraftedLateralTune") is False
 

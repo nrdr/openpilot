@@ -33,8 +33,8 @@ def controller(**changes):
 
 def vehicle_model():
   return VehicleModel(car_structs.CarParams.new_message(
-    mass=1840, rotationalInertia=3000, wheelbase=2.75, centerToFront=1.08,
-    steerRatioRear=0, steerRatio=16.5, tireStiffnessFront=200000, tireStiffnessRear=200000))
+    rotationalInertiaPerMass=3000 / 1840, wheelbase=2.75, centerToFront=1.08,
+    steerRatio=16.5, tireStiffnessFrontPerMass=200000 / 1840, tireStiffnessRearPerMass=200000 / 1840))
 
 
 def tick(control, *, active=True, state=0, angle=20., speed=15., desired=20., pressed=False, torque=0., limited=False):

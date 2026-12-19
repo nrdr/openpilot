@@ -1,5 +1,5 @@
 """The same 0–0.20 m/s slider on compact and large native screens."""
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.nrdr.params.pcm_speed_deadzone import PCM_SPEED_DEADZONE_TITLE, PCM_SPEED_DEADZONE_DESCRIPTION, PCM_SPEED_DEADZONE_DETAILS
 from openpilot.nrdr.ui.honda_pcm import mvl_pcm_deadzone_available, saved_pcm_speed_deadzone, save_pcm_speed_deadzone
@@ -27,7 +27,8 @@ class PcmSpeedDeadzoneSlider(ItemAction):
   def captures_horizontal_scroll(self):
     # The compact settings carousel must not steal a drag that starts on this track.
     return self._available() and self._touch_valid() and (self._dragging or any(
-      event.left_pressed and rl.check_collision_point_rec(event.pos, self._track()) for event in gui_app.mouse_events
+      event.left_pressed and rl.check_collision_point_rec(rl.Vector2(event.pos.x, event.pos.y), self._track())
+      for event in gui_app.mouse_events
     ))
 
   def _handle_mouse_event(self, event):
@@ -36,7 +37,7 @@ class PcmSpeedDeadzoneSlider(ItemAction):
       self._dragging = False
       return
     track = self._track()
-    if event.left_pressed and rl.check_collision_point_rec(event.pos, track):
+    if event.left_pressed and rl.check_collision_point_rec(rl.Vector2(event.pos.x, event.pos.y), track):
       self._dragging = True
     if self._dragging:
       self.value = round(min(max((event.pos.x - track.x) / track.width, 0.0), 1.0) * 20) / 100

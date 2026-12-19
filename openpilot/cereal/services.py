@@ -52,6 +52,8 @@ _services: dict[str, tuple] = {
   "procLog": (True, 0.5, 15, QueueSize.BIG),
   "gpsLocationExternal": (True, 10., 10),
   "gpsLocation": (True, 1., 1),
+  "navInstruction": (True, 1., 10),
+  "navRoute": (True, 0.),
   "ubloxGnss": (True, 10.),
   "qcomGnss": (True, 2.),
   "clocks": (True, 0.1, 1),
@@ -94,7 +96,7 @@ _services: dict[str, tuple] = {
   "liveMapDataSP": (True, 1., 1),
   "modelDataV2SP": (True, 20., 10, QueueSize.BIG),
   "laneCenteringStateSP": (True, 10., 1),
-  "liveLocationKalman": (True, 20.),
+  "gpsLocationSP": (True, 20., 20),
 
   # debug
   "uiDebug": (True, 0., 1),

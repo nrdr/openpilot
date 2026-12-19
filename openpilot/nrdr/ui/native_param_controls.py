@@ -61,7 +61,7 @@ def get_native_option_spec(key: str | NrdrParamKey) -> NativeOptionSpec:
 
 def option_item_from_metadata(key: str | NrdrParamKey) -> ListItemSP:
   # Keep runtime UI dependencies out of module import so build/validation tools
-  # can inspect the adapter before pyray and native Params are available.
+  # can inspect the adapter before raylib_nb and native Params are available.
   from openpilot.system.ui.lib.multilang import tr
   from openpilot.system.ui.sunnypilot.widgets.list_view import option_item_sp
 

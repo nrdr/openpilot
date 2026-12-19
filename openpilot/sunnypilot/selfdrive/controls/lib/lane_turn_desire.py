@@ -50,6 +50,8 @@ class LaneTurnController:
       requested, wheel_toward = TurnDirection.none, 0.0
     # The request itself; the published direction may drop for one frame to re-issue the model's pulse.
     self.held = self.enabled and requested != TurnDirection.none
+    # Respect the model's desire history without a second pulse clock bypassing the live refresh setting.
+    self.refresh.refresh_frames = max(1, self.DH.turn_repulse - 1)
     self.turn_direction = self.refresh.update(requested, v_ego, wheel_toward, self.refresh_enabled and self.enabled)
 
   def get_turn_direction(self):

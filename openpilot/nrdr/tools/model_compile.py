@@ -36,10 +36,8 @@ def main():
     pythonpath = os.pathsep.join(filter(None, (str(root), str(root / "tinygrad_repo"), os.environ.get("PYTHONPATH"))))
     subprocess.run(command + extra, check=True, env=dict(os.environ, PYTHONPATH=pythonpath))
     # Verify the output can be decoded before replacing a previous valid build.
-    from openpilot.selfdrive.modeld.helpers import load_oob
-    import pickle
-    with temporary.open("rb") as stream:
-      artifact = load_oob(stream) if args.kind == "onnx" else pickle.load(stream)
+    from tinygrad_repo.examples.openpilot.helpers import load_pickle
+    artifact = load_pickle(temporary, out_of_band=args.kind == "onnx")
     required = {"run", "input_specs"} | ({"output_specs"} if args.kind == "onnx" else set())
     if not required.issubset(artifact):
       raise ValueError("Compiler produced an unexpected artifact ABI")

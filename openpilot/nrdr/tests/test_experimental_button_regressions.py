@@ -66,10 +66,11 @@ def constraints(params, *, has_long=True, cp=True, steer_control_type=1, has_bsm
   tree = ast.parse(source.read_text(encoding="utf-8"))
   cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "UIStateSP")
   method = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == "_enforce_constraints")
-  namespace["car"] = NS(CarParams=NS(SteerControlType=NS(angle=2)))
+  namespace["car"] = NS(CarParams=NS(SteerControlType=NS(torque=1, angle=2)))
+  namespace["has_bsm"] = lambda cp, sp: has_bsm
   exec(compile(ast.Module(body=[method], type_ignores=[]), str(source), "exec"), namespace)
   state = NS(params=params, has_longitudinal_control=has_long, has_icbm=False,
-             CP=NS(steerControlType=steer_control_type, alphaLongitudinalAvailable=False, enableBsm=has_bsm,
+             CP=NS(steerControlType=steer_control_type, alphaLongitudinalAvailable=False, carFingerprint="test",
                    openpilotLongitudinalControl=has_long) if cp else None,
              CP_SP=NS(intelligentCruiseButtonManagementAvailable=False))
   namespace["_enforce_constraints"](state)
@@ -377,6 +378,7 @@ def alert_stack(helper):
   helper.AM = namespace["AlertManager"]()
   helper.sm = NS(frame=1)
   helper.enabled = True
+  helper.suppress_torque_warnings = False
   helper.is_metric = False
   helper.state_machine = NS(current_alert_types=[namespace["ET"].WARNING], soft_disable_timer=0)
   return NS(**namespace)

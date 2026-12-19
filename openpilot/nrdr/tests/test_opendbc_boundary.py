@@ -40,6 +40,8 @@ HOST_STARTUP_DEFAULTS = {
   SunnypilotCarParamKey.TESLA_MADS_SCREEN_BUTTON: 0,
   SunnypilotCarParamKey.TOYOTA_ENFORCE_STOCK_LONGITUDINAL: False,
   SunnypilotCarParamKey.TOYOTA_STOP_AND_GO_HACK: False,
+  SunnypilotCarParamKey.TOYOTA_ENHANCED_BSM: False,
+  SunnypilotCarParamKey.TOYOTA_TSS2_SMOOTH: False,
 }
 
 

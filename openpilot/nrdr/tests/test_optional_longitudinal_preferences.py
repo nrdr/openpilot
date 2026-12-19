@@ -54,10 +54,10 @@ def test_existing_off_survives_repeated_boot_but_fresh_default_is_unchanged(key,
 
 
 def cleanup_vision(params, has_long):
-  namespace = {"Params": RecordingParams, "structs": NS(CarParams=NS(SteerControlType=NS(angle=2)), CarParamsSP=object),
+  namespace = {"Params": RecordingParams, "structs": NS(CarParams=NS(SteerControlType=NS(torque=0)), CarParamsSP=object),
                "cloudlog": Mock(), "set_speed_limit_assist_availability": Mock()}
   load_definitions("openpilot/sunnypilot/selfdrive/car/interfaces.py", {"_cleanup_unsupported_params"}, namespace)
-  namespace["_cleanup_unsupported_params"](NS(steerControlType=1, openpilotLongitudinalControl=has_long),
+  namespace["_cleanup_unsupported_params"](NS(steerControlType=0, openpilotLongitudinalControl=has_long),
                                             NS(intelligentCruiseButtonManagementAvailable=False, pcmCruiseSpeed=True), params)
 
 

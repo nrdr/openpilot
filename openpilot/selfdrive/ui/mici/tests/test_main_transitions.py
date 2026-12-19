@@ -21,6 +21,7 @@ class FakeScrollPanel:
 
 def _layout(scroller=None) -> MiciMainLayout:
   layout = MiciMainLayout.__new__(MiciMainLayout)
+  layout._prev_ignition = False
   layout._prev_onroad = False
   layout._prev_standstill = False
   layout._onroad_time_delay = None
@@ -34,6 +35,7 @@ def _layout(scroller=None) -> MiciMainLayout:
 
 def _runtime(monkeypatch, *, started: bool, standstill: bool, now: list[float]):
   state = SimpleNamespace(
+    ignition=False,
     started=started,
     is_body=False,
     sm={"carState": SimpleNamespace(standstill=standstill)},

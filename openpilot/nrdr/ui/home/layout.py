@@ -4,7 +4,7 @@ import subprocess
 import time
 from collections.abc import Callable
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.layouts.home import SPACING
@@ -79,11 +79,12 @@ class NrdrForkWidget(Widget):
     self._tune_click_callback = callback
 
   def _handle_mouse_release(self, mouse_pos: MousePos):
-    if rl.check_collision_point_rec(mouse_pos, self._update_button_rect):
+    point = rl.Vector2(mouse_pos.x, mouse_pos.y)
+    if rl.check_collision_point_rec(point, self._update_button_rect):
       self._run_force_update()
       return
 
-    if self._tune_click_callback is not None and rl.check_collision_point_rec(mouse_pos, self._button_rect):
+    if self._tune_click_callback is not None and rl.check_collision_point_rec(point, self._button_rect):
       self._tune_flash_until = time.monotonic() + 0.18
       self._pending_tune_callback = True
       return

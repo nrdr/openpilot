@@ -39,6 +39,20 @@ class TestLaneTurnDesire(OpenpilotTestCase):
     controller.update_lane_turn(False, False, True, False, 7)
     assert controller.get_turn_direction() == TurnDirection.none
 
+  @parameterized.expand([(False,), (True,)])
+  def test_model_queue_repulse_requires_live_refresh(self, enabled):
+    dh = DesireHelper()
+    dh.turn_repulse = 12
+    controller = dh.lane_turn_controller
+    controller.enabled = True
+    controller.refresh_enabled = enabled
+    controller.lane_turn_value = LANE_CHANGE_SPEED_MIN
+    for frame in range(dh.turn_repulse + 1):
+      controller.update_lane_turn(False, False, True, False, 5)
+      assert controller.held
+      blank = enabled and frame == dh.turn_repulse - 1
+      assert controller.get_turn_direction() == (TurnDirection.none if blank else TurnDirection.turnLeft)
+
   def test_lane_turn_overrides_lane_change(self):
     dh = DesireHelper()
     controller = LaneTurnController(dh)
@@ -116,12 +130,73 @@ class TestDesireHelperIntegration(OpenpilotTestCase):
                 left_edge_detected=False, right_edge_detected=False)
     assert dh.desire == expected_desire
 
-  def test_edge_blocks_lane_change(self, set_lane_turn_params):
+  def test_nudge_respects_road_edge_block(self, set_lane_turn_params):
+    """The selected road-edge block must not be bypassed by a steering nudge."""
     dh = DesireHelper()
     dh.alc.lane_change_set_timer = AutoLaneChangeMode.NUDGE
     carstate = DummyCarState(vEgo=15, leftBlinker=True, steeringPressed=True, steeringTorque=1)
     for _ in range(10):
       dh.update(carstate, True, 1.0, left_edge_detected=True, right_edge_detected=False)
     assert dh.lane_change_state == LaneChangeState.preLaneChange
-    assert dh.lane_change_direction == LaneChangeDirection.left
     assert dh.desire == log.Desire.none
+    dh.update(carstate, True, 1.0)
+    assert dh.lane_change_state == LaneChangeState.laneChangeStarting
+    assert dh.lane_change_direction == LaneChangeDirection.left
+    assert dh.desire == log.Desire.laneChangeLeft
+
+  @parameterized.expand([(True, 1), (False, 1300)], names=["steering_pressed", "torque"])
+  def test_pre_engagement_nudge_requires_release(self, steering_pressed, torque, set_lane_turn_params):
+    dh = DesireHelper()
+    dh.alc.lane_change_set_timer = AutoLaneChangeMode.NUDGE
+    dh.alc.param_read_counter = 1
+    cs = DummyCarState(vEgo=15, leftBlinker=True, steeringPressed=steering_pressed, steeringTorque=torque)
+    dh.update(cs, False, 1.0)
+    dh.update(cs, True, 1.0)
+    dh.update(cs, True, 1.0)
+    assert dh.lane_change_state == LaneChangeState.preLaneChange
+    dh.update(DummyCarState(vEgo=15, leftBlinker=True), True, 1.0)
+    dh.update(cs, True, 1.0)
+    assert dh.desire == log.Desire.laneChangeLeft
+
+  def test_nudge_does_not_override_bsm(self, set_lane_turn_params):
+    """Manual steering nudge must NOT override BSM blindspot detection."""
+    dh = DesireHelper()
+    dh.alc.lane_change_set_timer = AutoLaneChangeMode.NUDGE
+    carstate = DummyCarState(vEgo=15, leftBlinker=True, leftBlindspot=True, steeringPressed=True, steeringTorque=1)
+    for _ in range(10):
+      dh.update(carstate, True, 1.0, left_edge_detected=False, right_edge_detected=False)
+    assert dh.lane_change_state == LaneChangeState.preLaneChange
+    assert dh.desire == log.Desire.none
+
+  def test_edge_blocks_auto_lane_change(self, set_lane_turn_params):
+    """Road edge detection should still block auto (nudgeless) lane changes."""
+    dh = DesireHelper()
+    dh.alc.lane_change_set_timer = AutoLaneChangeMode.NUDGELESS
+    dh.alc.param_read_counter = 1
+    carstate = DummyCarState(vEgo=15, leftBlinker=True)
+    for _ in range(10):
+      dh.update(carstate, True, 1.0, left_edge_detected=True, right_edge_detected=False)
+    assert dh.lane_change_state == LaneChangeState.preLaneChange
+    assert dh.desire == log.Desire.none
+
+  def test_auto_lane_change_allowed_without_edge(self, set_lane_turn_params):
+    """Auto lane change should proceed when no edge and no BSM detected."""
+    dh = DesireHelper()
+    dh.alc.lane_change_set_timer = AutoLaneChangeMode.NUDGELESS
+    dh.alc.param_read_counter = 1
+    carstate = DummyCarState(vEgo=15, leftBlinker=True)
+    for _ in range(10):
+      dh.update(carstate, True, 1.0, left_edge_detected=False, right_edge_detected=False)
+    assert dh.lane_change_state == LaneChangeState.laneChangeStarting
+    assert dh.desire == log.Desire.laneChangeLeft
+
+  def test_right_edge_does_not_block_left_lane_change(self, set_lane_turn_params):
+    """Edge on opposite side should not affect lane change direction."""
+    dh = DesireHelper()
+    dh.alc.lane_change_set_timer = AutoLaneChangeMode.NUDGELESS
+    dh.alc.param_read_counter = 1
+    carstate = DummyCarState(vEgo=15, leftBlinker=True)
+    for _ in range(10):
+      dh.update(carstate, True, 1.0, left_edge_detected=False, right_edge_detected=True)
+    assert dh.lane_change_state == LaneChangeState.laneChangeStarting
+    assert dh.desire == log.Desire.laneChangeLeft

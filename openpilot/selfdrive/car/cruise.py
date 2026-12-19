@@ -122,7 +122,7 @@ class VCruiseHelper(VCruiseHelperSP):
         self.v_cruise_kph = honda_speed
         self.v_cruise_cluster_kph = honda_speed
         return
-    # MVL also uses NRDR's DISTANCE-only SLA confirmation; +/- stays manual.
+    # MVL also uses nrdr's DISTANCE-only SLA confirmation; +/- stays manual.
     elif not self.mvl_enabled and self.update_speed_limit_assist_pre_active_confirmed(button_type):
       return
 
@@ -150,25 +150,19 @@ class VCruiseHelper(VCruiseHelperSP):
         self.button_timers[b.type.raw] = 1 if b.pressed else 0
         self.button_change_states[b.type.raw] = {"standstill": CS.cruiseState.standstill, "enabled": enabled}
 
-  def initialize_v_cruise(self, CS, experimental_mode: bool) -> None:
+  def initialize_v_cruise(self, CS, initial_speed: int) -> None:
     # initializing is handled by the PCM
     if self.CP.pcmCruise:
       return
 
-
     if any(b.type in (ButtonType.accelCruise, ButtonType.resumeCruise) for b in CS.buttonEvents) and self.v_cruise_initialized:
       self.v_cruise_kph = self.v_cruise_kph_last
-    elif getattr(self, "mvl_enabled", False):
-      # card.py passes an ExperimentalMode bool, NOT the donor's integer
-      # InitialCruiseSpeedKph (default 40). Ignore it; never reinterpret True
-      # as a requested speed. Restore the donor's checked-in default, including
-      # its 40 kph SET floor at standstill; engagement remains hardware-gated.
-      self.v_cruise_kph = int(round(np.clip(max(CS.vEgo * CV.MS_TO_KPH, MVL_V_CRUISE_INITIAL),
-                                          MVL_V_CRUISE_INITIAL, MVL_V_CRUISE_MAX)))
     else:
-      # SET uses current speed in every driving mode. Experimental Mode must
-      # not silently select a highway target on a residential street.
-      initial_speed = np.clip(CS.vEgo * CV.MS_TO_KPH, V_CRUISE_INITIAL, V_CRUISE_MAX)
-      self.v_cruise_kph = self.nrdr.initial_speed(initial_speed)
+      # Zero leaves SET at current speed, subject to MVL's own floor. Legacy
+      # callers passed an Experimental Mode boolean, never a speed in km/h.
+      requested = initial_speed if type(initial_speed) is int else V_CRUISE_INITIAL
+      minimum = MVL_V_CRUISE_INITIAL if self.mvl_enabled else V_CRUISE_INITIAL
+      speed = np.clip(max(CS.vEgo * CV.MS_TO_KPH, requested), minimum, self.v_cruise_max)
+      self.v_cruise_kph = self.nrdr.initial_speed(speed) if self.nrdr is not None else int(round(speed))
 
     self.v_cruise_cluster_kph = self.v_cruise_kph

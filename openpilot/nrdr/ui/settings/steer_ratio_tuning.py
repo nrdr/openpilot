@@ -1,6 +1,6 @@
 from collections.abc import Callable
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.nrdr.features.lateral.honda_vgr import get_honda_vgr_profile

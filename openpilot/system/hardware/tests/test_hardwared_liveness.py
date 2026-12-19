@@ -529,11 +529,9 @@ def test_startup_reads_pause_onroad_and_refresh_mutable_conditions_after_stop():
       return values[key]
 
   params = RecordingParams()
-  hardware = SimpleNamespace(booted=Mock(return_value=True))
   startup_policy = Mock()
   timing = Mock(side_effect=lambda _thread, _stage, stage_started, *_args: stage_started + 1.)
   namespace = {
-    "HARDWARE": hardware,
     "apply_startup_policy": startup_policy,
     "log_slow_hardware_stage": timing,
     "terms_version": b"terms",
@@ -564,11 +562,9 @@ def test_startup_reads_pause_onroad_and_refresh_mutable_conditions_after_stop():
     "accepted_terms_sp": True,
     "completed_training": True,
     "not_driver_view": True,
-    "device_booted": True,
   }
-  assert stage_started == 21.
+  assert stage_started == 20.
   startup_policy.assert_called_once_with(startup_conditions)
-  hardware.booted.assert_called_once()
 
   values.update({
     "SnoozeUpdate": False,
@@ -582,7 +578,6 @@ def test_startup_reads_pause_onroad_and_refresh_mutable_conditions_after_stop():
   assert refresh_startup_conditions(100., params, startup_conditions, stage_started, {}, 2) == stage_started
   assert params.calls == expected_first_calls
   startup_policy.assert_called_once()
-  hardware.booted.assert_called_once()
 
   stage_started = refresh_startup_conditions(None, params, startup_conditions, stage_started, {}, 3)
   assert params.calls == expected_first_calls * 2
@@ -594,14 +589,9 @@ def test_startup_reads_pause_onroad_and_refresh_mutable_conditions_after_stop():
     "accepted_terms_sp": False,
     "completed_training": False,
     "not_driver_view": False,
-    "device_booted": True,
   }
-  assert stage_started == 32.
+  assert stage_started == 30.
   assert startup_policy.call_count == 2
-  # Device boot completion is monotonic for a hardwared process. Once latched,
-  # avoid repeating its subprocess-backed probe while still refreshing every
-  # mutable startup condition after returning offroad.
-  hardware.booted.assert_called_once()
 
 
 def test_startup_read_ownership_and_refresh_precedes_restart_decision():
@@ -658,7 +648,7 @@ def test_startup_read_ownership_and_refresh_precedes_restart_decision():
     if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name)
     and node.value.id == "startup_conditions" and isinstance(node.slice, ast.Constant)
   }
-  assert {"free_space", "device_temp_engageable", "not_always_offroad", "not_tici"} <= condition_keys
+  assert {"free_space", "device_temp_engageable", "not_always_offroad", "not_flashing_chestnut"} <= condition_keys
 
   onroad_condition_keys = {
     node.slice.value for node in ast.walk(loop)
@@ -678,6 +668,13 @@ def test_build_metadata_is_cached_once_before_main_loop():
   loop = next(node for node in hardware_thread.body if isinstance(node, ast.While))
   assert len(calls) == 1
   assert calls[0].lineno < loop.lineno
+  tici_gates = [
+    target for target in ast.walk(hardware_thread)
+    if isinstance(target, ast.Subscript) and isinstance(target.ctx, ast.Store)
+    and isinstance(target.slice, ast.Constant) and target.slice.value == "not_tici"
+  ]
+  assert {ast.unparse(target.value) for target in tici_gates} == {"startup_conditions", "onroad_conditions"}
+  assert all(calls[0].lineno < target.lineno < loop.lineno for target in tici_gates)
 
 
 def test_tici_offroad_alert_is_edge_gated():

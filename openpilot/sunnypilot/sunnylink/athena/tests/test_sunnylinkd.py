@@ -6,6 +6,7 @@ See the LICENSE.md file in the root directory for more details.
 """
 import base64
 import gzip
+from unittest.mock import patch
 
 from openpilot.sunnypilot.sunnylink.athena import sunnylinkd
 from openpilot.common.test import OpenpilotTestCase
@@ -33,14 +34,19 @@ class TestSunnylinkdMethods(OpenpilotTestCase):
 
     class FakeParams:
       offroad = True
+      dm_locked = False
 
       def get_bool(inner_self, key):
+        if key == "AlwaysOnDMLock":
+          return inner_self.dm_locked
         assert key == "IsOffroad"
         return inner_self.offroad
 
       def get(inner_self, key):
-        assert key in ("ParamsVersion", "NrdrSuggestedSettings", "NrdrHandcraftedLateralTune", "NrdrLateralController",
+        assert key in ("IsOffroad", "ParamsVersion", "NrdrSuggestedSettings", "NrdrHandcraftedLateralTune", "NrdrLateralController",
                        "HondaLiveLearningGas", "CarParams", "CarParamsPersistent")
+        if key == "IsOffroad":
+          return inner_self.offroad
         return None
 
       def put(inner_self, key, value, block=False):
@@ -92,6 +98,34 @@ class TestSunnylinkdMethods(OpenpilotTestCase):
     keys_saved = [p[0] for p in self.saved_params]
     assert "SpeedLimitOffset" in keys_saved
     assert "MyCustomParam" in keys_saved
+
+  def test_monitoring_lock_cannot_be_overridden_remotely(self):
+    self.fake_params.dm_locked = True
+    sunnylinkd.saveParams({"AlwaysOnDMLock": remote_value("0")})
+    with self.assertRaisesRegex(ValueError, "locked"):
+      sunnylinkd.saveParams({"AlwaysOnDM": remote_value("0")})
+    assert not self.saved_params
+
+  def test_torque_default_and_explicit_zero_are_distinct(self):
+    key = "TorqueControlTune"
+    sunnylinkd.generate_capabilities = lambda _: {"torque_allowed": True}
+    for compression in (False, True):
+      with patch.object(self.fake_params, "remove", create=True) as remove:
+        sunnylinkd.saveParams({key: remote_value("0.0", compression=compression)}, compression)
+        assert (key, 0.0, True) in self.params_writes
+        remove.assert_not_called()
+        sunnylinkd.saveParams({key: remote_value("", compression=compression)}, compression)
+        remove.assert_called_once_with(key)
+        self.params_writes.clear()
+    assert not self.saved_params
+
+  def test_torque_tune_requires_parked_torque_control(self):
+    key = "TorqueControlTune"
+    for self.fake_params.offroad, allowed in ((False, True), (True, False)):
+      sunnylinkd.generate_capabilities = lambda _, torque=allowed: {"torque_allowed": torque}
+      with self.assertRaises(ValueError):
+        sunnylinkd.saveParams({key: remote_value("0.0")})
+    assert not self.params_writes and not self.saved_params
 
   def test_saveParams_mixed(self):
     mixed_params = {
@@ -364,3 +398,10 @@ class TestSunnylinkdMethods(OpenpilotTestCase):
 
     assert self.handcrafted_requests == [self.fake_params]
     assert self.saved_params == []
+
+  def test_toggleLogUpload_survives_session_process(self):
+    sunnylinkd.DISALLOW_LOG_UPLOAD.clear()
+    session = sunnylinkd.fork(sunnylinkd.toggleLogUpload, False)
+    session.join()
+    assert sunnylinkd.DISALLOW_LOG_UPLOAD.is_set()
+    sunnylinkd.DISALLOW_LOG_UPLOAD.clear()

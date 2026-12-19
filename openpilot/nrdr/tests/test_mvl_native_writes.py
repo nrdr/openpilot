@@ -91,7 +91,9 @@ def widget_env(params):
           # by test_mvl_personality_sync with atomic files and separate processes.
           "write_personality": lambda p, value: p.put("LongitudinalPersonality", value, block=True),
           "Sequence": Sequence, "Union": Union, "MousePos": object, "Widget": Widget,
-          "rl": NS(Texture=object, Rectangle=lambda *a: NS(x=0, y=0, width=100, height=100), check_collision_point_rec=lambda *a: True),
+          "rl": NS(Texture=object, Vector2=lambda x, y: NS(x=x, y=y),
+                   Rectangle=lambda x, y, w, h: NS(x=x, y=y, width=w, height=h),
+                   check_collision_point_rec=lambda p, r: r.x <= p.x < r.x + r.width and r.y <= p.y < r.y + r.height),
           "style": NS(TOGGLE_WIDTH=100, BUTTON_HEIGHT=100), "LABEL_WIDTH": 350}
 
 
@@ -192,7 +194,7 @@ def test_tici_bound_widgets_recheck_parked_mode_conflict_policy(kind, key, saved
   elif kind == "OptionControlSP":
     control.set_value(1)
   else:
-    control._handle_mouse_release(None)
+    control._handle_mouse_release(NS(x=75, y=50))
   assert ui.params.writes == ([(key, 1)] if offroad is True else [])
   assert ui.params[key] == (1 if offroad is True else 0)
 
@@ -209,7 +211,7 @@ def test_tici_post_callback_cannot_write_after_mvl_becomes_selected(kind, key):
     control.toggle._handle_mouse_release(None)
   else:
     control.callback = callback
-    control._handle_mouse_release(None)
+    control._handle_mouse_release(NS(x=75, y=50))
   assert not ui.params.writes
 
 
@@ -226,7 +228,7 @@ def test_tici_global_sunny_preferences_remain_editable_after_vehicle_swap(kind, 
   elif kind == "OptionControlSP":
     control.set_value(1)
   else:
-    control._handle_mouse_release(None)
+    control._handle_mouse_release(NS(x=75, y=50))
   assert ui.params.writes == [(key, 1)]
 
 

@@ -250,8 +250,11 @@ class CarTuneReporter:
       "GEOMETRY",
       f"Steer ratio base: {float(CP.steerRatio):g}",
       f"Actuator delay: {float(CP.steerActuatorDelay):g} s",
-      f"Wheelbase: {float(CP.wheelbase):g} m | mass: {float(CP.mass):.0f} kg",
+      f"Wheelbase: {float(CP.wheelbase):g} m",
     ))
+    mass = getattr(getattr(CP, 'deprecated', CP), 'mass', 0.)
+    if mass > 0.:
+      rows["NrdrCarTuneDetails"] += f" | mass: {mass:.0f} kg"
     return rows
 
   def consume_handcrafted_request(self) -> None:

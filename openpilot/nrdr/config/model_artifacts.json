@@ -1,25 +1,42 @@
 {
-  "abi": "generic-onnx-warp-v1",
-  "tinygrad_ref": "fe5d3169ba4f41d0947ad174925f413cbea9d056",
-  "upstream_ref": "27c132984df60e9ef42ebd1a805738b8c851356f",
+  "abi": "generic-onnx-warp-v2",
+  "tinygrad_ref": "8ece463716190a5ccc93d6a0f3894b97f726eae2",
+  "upstream_ref": "5e47de5df2bbd8496a3307b6b43061a626716208",
   "tinygrad_files": {
-    "tinygrad/engine/jit.py": "725bf4a0fdbaaaecfaa1af160cc0656708e17e08fe8d457bd82d0af5347a7e17",
-    "tinygrad/uop/ops.py": "186ddac516b55ca0e117a5b00f137e8e26cbb47781561c86eb19a89f41d21c6e",
-    "tinygrad/nn/onnx.py": "4ff1b2096d44c1dd3638193153664b5d0d8ac4fa1f8c9195e90c2f81ac61d7ca",
-    "tinygrad/runtime/ops_qcom.py": "0b2c5b51e503e8bdf2777a151ea233a581421dd31588643be9624c805319de63",
-    "examples/openpilot/compile_onnx.py": "a70a0c15e03f4be537f8480f729414883e21ef3c9820dc6578753f0a0000b351",
-    "examples/openpilot/compile_warp.py": "2f7cf2f16a3febc35a91d420814130147e12bbbd12c6fb82d7cd7a69ead7fdb5"
+    "tinygrad/engine/jit.py": "81d42024bd181622abf6623093ff75d24b39206e90622ee1dd9c661bb0ca6f44",
+    "tinygrad/uop/ops.py": "da3aa293670f94dea8551eb471915d3e45b2ee3906e2be3962f86bf00f0b7302",
+    "tinygrad/nn/onnx.py": "628705994aabd401c3b1ba719c67161b9d5e8fc47810f4566b3227fb3b7dc9c2",
+    "tinygrad/runtime/ops_qcom.py": "968d50f60b88bfacf1cb1794f4885884219395a8ed51d00cd834e4cf1fe1eb1c",
+    "examples/openpilot/compile_onnx.py": "93963e7c123496541fb6e49008d8beb0cb98f5d196afbcc560dc0712326f0736",
+    "examples/openpilot/compile_warp.py": "eacb7b3fa89884f13bd4257f8de63af7d83e2a9ed897b1776428f4a57bc9e471",
+    "tinygrad/codegen/compile.py": "8975cfa621e664dc28d75afc846e993637c47152cd8efcdc231e42bb91fc4336",
+    "tinygrad/device.py": "adf40f3e7fa2b9f65f417a983b8a55f12817f28c08dc2a009cc675aee7220481",
+    "examples/openpilot/helpers.py": "65bb91045ce78a29d0e240815629da0f3a04eda03729e8ff2c33b214cf064bd9"
   },
   "precompiled": {
-    "big_driving_tinygrad.pkl": "76cc0a9bc3af7a318889483dcbe126337f8d338f5abcbe664a8988c9b18b6639",
-    "driving_warp_1344x760_tinygrad.pkl": "c48c9150afd01bd7071641415a248308c9a7b3cb47e7095862ef66c9f0429e43",
-    "driving_warp_1928x1208_tinygrad.pkl": "59564a7d214fe13dbb30cdd068437c4bf35ec071789c922288046636f711cdfa",
-    "big_driving_warp_1344x760_tinygrad.pkl": "ebac006f5e35ddb9c7da8ab38f9af87d6d0a87a3299b07cd118f88581f0f561f",
-    "big_driving_warp_1928x1208_tinygrad.pkl": "d8eab79e53ebe1bbc3c633acc2a6bee80612cfe7fb5246afff6e0b7259c3a0d3"
+    "big_driving_tinygrad.pkl": "165e00a350b6361bf8fb06c296fb8e5f1f5b65464b48836bb88080f32d2b1ed0",
+    "big_driving_warp_1344x760_tinygrad.pkl": "03e239d1ab9775c3e329a181199b0f9e5b0e905c0e891c67e86722827308c879",
+    "big_driving_warp_1928x1208_tinygrad.pkl": "1e8b4e7be07b2b3040a33c0abdd9798b55514ee9bae2069c9babdec506cdd360"
+  },
+  "portable_warps": {
+    "big_driving_lightwarp_1344x760_tinygrad.pkl": "1baac6f02902df5689e9e275633c122a9955b7c57de2681e0137e1724c1f32dd",
+    "big_driving_lightwarp_1928x1208_tinygrad.pkl": "0478837491c584b2212e31a91c494a908b8fb048205700f05a02a13ee7fc9b90",
+    "big_driving_warp_1344x760_tinygrad.pkl": "f1689356ff8e516f87e3d75f6b53e66953a11ee5a97e859b4808c9a16bfe671b",
+    "big_driving_warp_1928x1208_tinygrad.pkl": "56cc9690e0e9fb719323d2c6646c1305e8bc6bbdfdc807724a605a0d0a37554b",
+    "driving_lightwarp_1344x760_tinygrad.pkl": "580fadf61ded34b4b19f0ba1f5e4b61c0ea489ca34a0952ccf2878593e3f68c4",
+    "driving_lightwarp_1928x1208_tinygrad.pkl": "44700f3533abb3e65232c8aca46b48384a59218545ed6bb505c5d4762204359b",
+    "driving_warp_1344x760_tinygrad.pkl": "d776c72125156b5dd3eb59768409401e28c8a52a3a619cd3b9f02c10a156fda6",
+    "driving_warp_1928x1208_tinygrad.pkl": "a3f13ed12e087817a86afd48b2496c66c4f61a1925065b676b2945e81fabaacd"
   },
   "source_models": {
-    "driving_supercombo.onnx": {"sha256": "65a08adc31d5c456219687d99b7bf5e44d61dae2d49ea67850e76105c7248cce", "size": 60918562},
-    "dmonitoring_model.onnx": {"sha256": "dd299afabe7a3e0d04cbe2bd97fdb0c93bba8ad6d3cc3663a0e0ededaf243ac2", "size": 7497335}
+    "dmonitoring_model.onnx": {
+      "sha256": "107163fb8f7846310db4e4b1a2354dd9cd19ef707647463225c8049c3b5c2af0",
+      "size": 7844470
+    },
+    "driving_supercombo.onnx": {
+      "sha256": "586696c9557db8523c1bf47d21e6dcb6bfd7a6076eab39e550dbaa21cf80840c",
+      "size": 69699274
+    }
   },
   "local_trials": [{
     "camera": [1344, 760], "device": "QCOM",

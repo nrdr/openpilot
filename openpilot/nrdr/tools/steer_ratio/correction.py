@@ -326,11 +326,22 @@ def extract_saturation(controls_state) -> bool:
 def update_car_params(context: RouteContext, car_params) -> None:
   context.fingerprint = str(car_params.carFingerprint)
   context.wheelbase_m = finite(car_params.wheelbase)
-  context.mass_kg = finite(car_params.mass)
   context.center_to_front_m = finite(car_params.centerToFront)
-  context.tire_stiffness_front = finite(car_params.tireStiffnessFront)
-  context.tire_stiffness_rear = finite(car_params.tireStiffnessRear)
-  context.rear_steer_ratio = finite(getattr(car_params, "steerRatioRear", 0.0))
+  if hasattr(car_params, "tireStiffnessFrontPerMass"):
+    # The stiffness ordinals were reused. A legacy mass means the logged values
+    # are still N/rad; otherwise use unit mass with N/(rad*kg), as VehicleModel does.
+    deprecated = getattr(car_params, "deprecated", None)
+    mass = finite(getattr(deprecated, "mass", 0.0))
+    context.mass_kg = 1.0 if mass == 0.0 else mass
+    context.tire_stiffness_front = finite(car_params.tireStiffnessFrontPerMass)
+    context.tire_stiffness_rear = finite(car_params.tireStiffnessRearPerMass)
+    context.rear_steer_ratio = finite(getattr(deprecated, "steerRatioRear", 0.0))
+  else:
+    # Older schema readers expose the original names and unnormalized values.
+    context.mass_kg = finite(car_params.mass)
+    context.tire_stiffness_front = finite(car_params.tireStiffnessFront)
+    context.tire_stiffness_rear = finite(car_params.tireStiffnessRear)
+    context.rear_steer_ratio = finite(getattr(car_params, "steerRatioRear", 0.0))
   geometry = [context.wheelbase_m, context.mass_kg, context.center_to_front_m,
               context.tire_stiffness_front, context.tire_stiffness_rear, context.rear_steer_ratio]
   context.vehicle_model_id = hashlib.sha256(json.dumps(geometry).encode()).hexdigest()[:16]

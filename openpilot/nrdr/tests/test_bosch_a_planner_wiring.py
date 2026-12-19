@@ -23,6 +23,7 @@ from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib import long_mpc
 from openpilot.selfdrive.controls.radard import RADAR_TO_CAMERA
 from openpilot.sunnypilot.selfdrive.controls.lib import accel_boost
 from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP
+from openpilot.sunnypilot.selfdrive.controls.lib.stop_hold import StopHold
 
 LEAD_T = human_following.LEAD_T_IDXS_MODEL
 
@@ -273,6 +274,18 @@ def test_post_mpc_chain_runs_in_tip_order_on_bosch_a():
   outputs, _ = run(planner, frames=2)
   assert order == ["lead", "long", "release", "stop_gap"] * 2
   assert all(np.isfinite(o[0]) for o in outputs)
+
+
+def test_stop_hold_consumes_only_the_final_bosch_a_decision():
+  planner = build(BOSCH_A)
+  # build() stubs the SP initializer; restore its actual debounce here.
+  planner.stop_hold = StopHold()
+  decisions = iter((True, False, False))
+  with patch.object(planner.bosch_a_stop_gap, "step", side_effect=lambda **kw: (kw["target"], next(decisions))), \
+       patch.object(planner.stop_hold, "update", wraps=planner.stop_hold.update) as update:
+    outputs, _ = run(planner, frames=3)
+  assert [call.args[0] for call in update.call_args_list] == [True, False, False]
+  assert [out[1] for out in outputs] == [True, True, False]
 
 
 def test_human_acceleration_cap_is_throttle_side_only():

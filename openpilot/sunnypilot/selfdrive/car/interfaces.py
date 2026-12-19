@@ -22,7 +22,7 @@ def _enforce_torque_lateral_control(CP: structs.CarParams, params: Params | None
   if params is None:
     params = Params()
 
-  if CP.steerControlType != structs.CarParams.SteerControlType.angle:
+  if CP.steerControlType == structs.CarParams.SteerControlType.torque:
     enabled = params.get_bool("EnforceTorqueControl")
 
   return enabled
@@ -46,8 +46,8 @@ def _cleanup_unsupported_params(CP: structs.CarParams, CP_SP: structs.CarParamsS
   if params is None:
     params = Params()
 
-  if CP.steerControlType == structs.CarParams.SteerControlType.angle:
-    cloudlog.warning("SteerControlType is angle, cleaning up params")
+  if CP.steerControlType != structs.CarParams.SteerControlType.torque:
+    cloudlog.warning("SteerControlType is not torque, cleaning up params")
     params.remove("EnforceTorqueControl")
     params.remove("LateralJerkTorqueController")
 

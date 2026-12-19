@@ -26,7 +26,9 @@ sections:
   - key: LongitudinalPersonality
     widget: multiple_button
     title: Driving Personality
-    description: "Choose the following distance and driving response: Aggressive follows closer, Relaxed leaves more space, and Econ favors gentler driving. Standard balances the two."
+    description: Standard is recommended. Aggressive follows closer, with firmer gas and braking. Relaxed accelerates more
+      gently, and Econ further limits acceleration. On supported cars, use the steering wheel distance button to cycle
+      through personalities.
     options:
     - value: 0
       label: Aggressive

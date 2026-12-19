@@ -45,7 +45,7 @@ def test_selector_at_car_interface_with_stale_active_command(gear):
 
 
 @pytest.mark.parametrize('platform,version', [(CAR.HONDA_PILOT, b'39990+TG7+A060\x00\x00'), (CAR.HONDA_CLARITY, None)])
-@pytest.mark.parametrize('gear,speed', [('park', 0.), ('reverse', 0.088)])
+@pytest.mark.parametrize('gear,speed', [('park', 0.), ('reverse', 0.), ('reverse', 0.088)])
 def test_active_honda_keeps_sending_standby_in_gear(platform, version, gear, speed):
   ci = make(platform, version=version)
   ready(ci)

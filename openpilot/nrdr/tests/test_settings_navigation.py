@@ -7,7 +7,7 @@ import unittest
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 MICI_SETTINGS = REPOSITORY_ROOT / "openpilot/selfdrive/ui/mici/layouts/settings/settings.py"
 MICI_TOGGLES = REPOSITORY_ROOT / "openpilot/selfdrive/ui/mici/layouts/settings/toggles.py"
-MICI_DEVICE = REPOSITORY_ROOT / "openpilot/selfdrive/ui/mici/layouts/settings/device.py"
+MICI_DEVICE = REPOSITORY_ROOT / "openpilot/selfdrive/ui/mici/layouts/settings/device/device_layout.py"
 MICI_SETTINGS_SP = REPOSITORY_ROOT / "openpilot/selfdrive/ui/sunnypilot/mici/layouts/settings.py"
 TICI_SETTINGS_SP = REPOSITORY_ROOT / "openpilot/selfdrive/ui/sunnypilot/layouts/settings/settings.py"
 NRDR_LATERAL = REPOSITORY_ROOT / "openpilot/nrdr/ui/settings/lateral_tuning.py"
@@ -99,7 +99,8 @@ class TestSettingsNavigation(unittest.TestCase):
   def test_custom_audio_visuals_and_jetlink_are_at_the_bottom(self) -> None:
     device_init = _method(_tree(MICI_DEVICE), "DeviceLayoutMici", "__init__")
     self.assertEqual(_widget_list(device_init), [
-      "DeviceInfoLayoutMici()", "PairBigButton()", "review_training_guide_btn", "cabin_cam_btn", "terms_btn", "regulatory_btn",
+      "DeviceInfoLayoutMici()", "self._pairing_button", "self._metric_toggle", "record_front", "record_mic",
+      "review_training_guide_btn", "cabin_cam_btn", "terms_btn", "regulatory_btn",
       "reset_calibration_btn", "reboot_btn", "self._power_off_btn", "self._custom_audio_visuals_btn",
     ])
     self.assertEqual(_callback_body(device_init, "_custom_audio_visuals_btn"), "gui_app.push_widget(self._custom_audio_visuals_panel)")

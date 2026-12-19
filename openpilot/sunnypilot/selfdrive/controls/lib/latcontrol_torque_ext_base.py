@@ -6,6 +6,8 @@ See the LICENSE.md file in the root directory for more details.
 """
 import numpy as np
 
+from openpilot.cereal import log
+
 from openpilot.common.pid import PIDController
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N
 from openpilot.selfdrive.modeld.constants import ModelConstants
@@ -60,8 +62,8 @@ class LatControlTorqueExtBase:
     self.torque_params = lac_torque.torque_params
 
     self._ff = 0.0
-    self._pid = PIDController(KP, KI)
-    self._pid_log = None
+    self._pid = PIDController(KP, KI, pos_limit=lac_torque.steer_max, neg_limit=-lac_torque.steer_max, rate=1 / lac_torque.dt)
+    self._pid_log = log.ControlsState.LateralTorqueState.new_message()
     self._setpoint = 0.0
     self._measurement = 0.0
     self._roll_compensation = 0.0
@@ -120,7 +122,7 @@ class LatControlTorqueExtBase:
     )
     self.actual_lateral_jerk = actual_curvature_rate * CS.vEgo ** 2
 
-    if self.model_valid:
+    if self.model_valid and self.model_v2 is not None:
       # prepare "look-ahead" desired lateral jerk
       lookahead = np.interp(CS.vEgo, self.friction_look_ahead_bp, self.friction_look_ahead_v)
       friction_upper_idx = next((i for i, val in enumerate(ModelConstants.T_IDXS) if val > lookahead), 16)

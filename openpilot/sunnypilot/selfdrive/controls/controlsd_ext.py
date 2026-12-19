@@ -41,6 +41,10 @@ class ControlsExt(ModelStateBase):
     self.lat_delay = get_lat_delay(params, self.lat_delay, CP.steerActuatorDelay)
     self._param_update_time: float = 0.0
     self.blinker_pause_lateral = BlinkerPauseLateral()
+    self.lat_active = False
+    self._lat_active_frame = None
+    self._lead_frame = -1
+    self._leads: tuple[dict, dict] = ({}, {})
 
     self.lane_centering = LaneCenteringController()
     self._lane_centering_state_publish_frame = 0
@@ -62,17 +66,9 @@ class ControlsExt(ModelStateBase):
         return LatControlPtmTesting(self.CP, self.CP_SP, CI, dt)
       from openpilot.nrdr.features.lateral.latcontrol_fw import LatControlFirmware
       return LatControlFirmware(self.CP, self.CP_SP, CI, dt)
-    enforce_torque_control = self.params.get_bool("EnforceTorqueControl")
-    torque_versions = self.params.get("TorqueControlTune")
-    if not enforce_torque_control:
-      if self.CP.lateralTuning.which() == 'torque':
-        return LatControlTorqueV0(self.CP, self.CP_SP, CI, dt)  # FIXME-SP: revert when upstream fixes tuning issues with v1
-      return lac
-
-    if torque_versions == 0.0:  # v0
+    if self.CP.lateralTuning.which() == 'torque' and self.params.get("TorqueControlTune") == 0.0:
       return LatControlTorqueV0(self.CP, self.CP_SP, CI, dt)
-    else:
-      return lac
+    return lac
 
   def update_lane_centering_params(self, snapshot=None) -> None:
     snapshot = self.nrdr_live_params.snapshot if snapshot is None else snapshot
@@ -100,6 +96,13 @@ class ControlsExt(ModelStateBase):
     )
 
   def get_lat_active(self, sm: messaging.SubMaster) -> bool:
+    # The command and PTM mismatch trace must use the same blinker-pause decision.
+    if self._lat_active_frame != sm.frame:
+      self.lat_active = self._get_lat_active(sm)
+      self._lat_active_frame = sm.frame
+    return self.lat_active
+
+  def _get_lat_active(self, sm: messaging.SubMaster) -> bool:
     if self.blinker_pause_lateral.update(sm['carState']):
       return False
 
@@ -111,42 +114,49 @@ class ControlsExt(ModelStateBase):
     return bool(sm['selfdriveState'].active)
 
   @staticmethod
-  def get_lead_data(_lead, src: log.RadarState.LeadData) -> None:
-    _lead.dRel = src.dRel
-    _lead.yRel = src.yRel
-    _lead.vRel = src.vRel
-    _lead.aRel = src.deprecated.aRel
-    _lead.vLead = src.vLead
-    _lead.dPath = src.deprecated.dPath
-    _lead.vLat = src.deprecated.vLat
-    _lead.vLeadK = src.vLeadK
-    _lead.aLeadK = src.aLeadK
-    _lead.fcw = src.deprecated.fcw
-    _lead.status = src.present
-    _lead.aLeadTau = src.aLeadTau
-    _lead.modelProb = src.modelProb
-    _lead.radar = src.radar
-    _lead.radarTrackId = src.radarTrackId
+  def get_lead_data(src: log.RadarState.LeadData) -> dict:
+    return {
+      'dRel': src.dRel,
+      'yRel': src.yRel,
+      'vRel': src.vRel,
+      'aRel': src.deprecated.aRel,
+      'vLead': src.vLead,
+      'dPath': src.deprecated.dPath,
+      'vLat': src.deprecated.vLat,
+      'vLeadK': src.vLeadK,
+      'aLeadK': src.aLeadK,
+      'fcw': src.deprecated.fcw,
+      'status': src.present,
+      'aLeadTau': src.aLeadTau,
+      'modelProb': src.modelProb,
+      'radar': src.radar,
+      'radarTrackId': src.radarTrackId,
+    }
 
   def state_control_ext(self, sm: messaging.SubMaster) -> custom.CarControlSP:
-    CC_SP = custom.CarControlSP.new_message()
-
-    self.get_lead_data(CC_SP.leadOne, sm['radarState'].leadOne)
-    self.get_lead_data(CC_SP.leadTwo, sm['radarState'].leadTwo)
+    if sm.recv_frame['radarState'] != self._lead_frame:
+      self._lead_frame = sm.recv_frame['radarState']
+      self._leads = (self.get_lead_data(sm['radarState'].leadOne), self.get_lead_data(sm['radarState'].leadTwo))
 
     # MADS state
     mads_src = sm['selfdriveStateSP'].mads
-    CC_SP.mads.state = mads_src.state
-    CC_SP.mads.enabled = mads_src.enabled
-    CC_SP.mads.active = mads_src.active
-    CC_SP.mads.available = mads_src.available
+    mads = {
+      'state': mads_src.state,
+      'enabled': mads_src.enabled,
+      'active': mads_src.active,
+      'available': mads_src.available,
+    }
 
     # ICBM state
     icbm_src = sm['selfdriveStateSP'].intelligentCruiseButtonManagement
-    CC_SP.intelligentCruiseButtonManagement.state = icbm_src.state
-    CC_SP.intelligentCruiseButtonManagement.sendButton = icbm_src.sendButton
-    CC_SP.intelligentCruiseButtonManagement.vTarget = icbm_src.vTarget
+    icbm = {
+      'state': icbm_src.state,
+      'sendButton': icbm_src.sendButton,
+      'vTarget': icbm_src.vTarget,
+    }
 
+    CC_SP = custom.CarControlSP.new_message(leadOne=self._leads[0], leadTwo=self._leads[1], mads=mads,
+                                            intelligentCruiseButtonManagement=icbm)
     (CC_SP.civicPcmEnabled, CC_SP.civicPcmReferenceSpeed, CC_SP.civicPcmReferenceMonoTime) = pcm_reference(
       self.CP, self.CP_SP, sm['longitudinalPlan'].speeds, sm.logMonoTime['longitudinalPlan'],
       sm.all_checks(['longitudinalPlan']),

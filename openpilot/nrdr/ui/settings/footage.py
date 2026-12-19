@@ -4,7 +4,7 @@ import re
 import socket
 import subprocess
 
-import pyray as rl
+import raylib_nb as rl
 
 from openpilot.common.qrcode import make_texture
 from openpilot.common.swaglog import cloudlog
@@ -158,7 +158,8 @@ class FootageQrDialog(Widget):
       rl.draw_circle(int(circle_x), int(circle_y), circle_radius, rl.Color(70, 70, 70, 255))
       number = str(i + 1)
       number_size = measure_text_cached(font, number, 30)
-      rl.draw_text_ex(font, number, (int(circle_x - number_size.x // 2), int(circle_y - number_size.y // 2)), 30, 0, rl.WHITE)
+      pos = rl.Vector2(int(circle_x - number_size.x // 2), int(circle_y - number_size.y // 2))
+      rl.draw_text_ex(font, number, pos, 30, 0, rl.WHITE)
 
       rl.draw_text_ex(font, "\n".join(wrapped), rl.Vector2(text_x, y), 44, 0.0, rl.BLACK)
       y += text_height + 40

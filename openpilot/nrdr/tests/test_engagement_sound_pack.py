@@ -20,6 +20,7 @@ from openpilot.nrdr.ui.engagement_sounds import june_engagement_files, june_enga
 ROOT = Path(__file__).resolve().parents[3]
 SOUNDD = ROOT / "openpilot/selfdrive/ui/soundd.py"
 JUNE_SOUNDS = ROOT / "openpilot/selfdrive/assets/sounds/nrdr_june_2026"
+IMMEDIATE_WARNINGS = ("warningImmediateSystem", "warningImmediateUser")
 JUNE_HASHES = {
   "engage.wav": "b1e177499d9439367179cc57a6301b6162393972e3a136cc35c5fdac026bf10a",
   "disengage.wav": "42bd04a57b527c787a0555503e02a203f7d672c12d448769a3f41f17befbf013",
@@ -30,8 +31,9 @@ JUNE_HASHES = {
 
 
 def soundd(device="mici", pack=1, quiet=False):
-  names = ("none", "engage", "disengage", "refuse", "prompt", "promptRepeat", "promptDistracted", "preAlert",
-           "warningSoft", "warningImmediate")
+  # Match log.SelfdriveState.AudibleAlert raw values used by get_audible_alert.
+  names = ("none", "engage", "disengage", "refuse", "warningSoft", "warningImmediateSystem", "prompt",
+           "promptRepeat", "promptDistracted", "preAlert", "complete", "warningImmediateUser")
   alerts = SimpleNamespace(**{name: index for index, name in enumerate(names)})
   params = SimpleNamespace(value=pack, get=lambda key: params.value, get_bool=lambda key: quiet)
   errors = []
@@ -41,16 +43,18 @@ def soundd(device="mici", pack=1, quiet=False):
     "SAMPLE_RATE": 48000, "MIN_VOLUME": 0.1, "MAX_VOLUME": 1.0,
     "AMBIENT_DB": {"mici": 26, "tici": 24, "tizi": 30}[device], "DB_SCALE": 30,
     "VOLUME_BASE": 10 if device == "tizi" else 20,
-    "AudibleAlert": alerts, "AudibleAlertSP": SimpleNamespace(promptSingleLow=20, promptSingleHigh=21),
+    "AudibleAlert": alerts, "AudibleAlertSP": SimpleNamespace(promptSingleLow=31, promptSingleHigh=32),
     "HARDWARE": SimpleNamespace(get_device_type=lambda: device),
     "cloudlog": SimpleNamespace(exception=errors.append),
     "june_engagement_files": june_engagement_files, "june_engagement_volume": june_engagement_volume,
   }
-  quiet_tree = ast.parse((ROOT / "openpilot/sunnypilot/selfdrive/ui/quiet_mode.py").read_text())
+  quiet_tree = ast.parse((ROOT / "openpilot/sunnypilot/selfdrive/ui/quiet_mode.py").read_text(encoding="utf-8"))
   quiet_nodes = [node for node in quiet_tree.body if isinstance(node, ast.ClassDef) or
                  isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "ALERTS_ALWAYS_PLAY" for t in node.targets)]
-  tree = ast.parse(SOUNDD.read_text())
+  tree = ast.parse(SOUNDD.read_text(encoding="utf-8"))
   nodes = [node for node in tree.body if isinstance(node, ast.ClassDef) or
+           isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id in ("RAMP_ALERTS", "SELFDRIVE_STATE_TIMEOUT") for t in node.targets) or
+           isinstance(node, ast.FunctionDef) and node.name == "check_selfdrive_timeout_alert" or
            isinstance(node, ast.AnnAssign) and node.target.id in ("sound_list", "sound_list_sp")]
   exec(compile(ast.Module(body=quiet_nodes + nodes, type_ignores=[]), str(SOUNDD), "exec"), namespace)
   sound = namespace["Soundd"]()
@@ -118,7 +122,7 @@ def test_missing_ambient_reading_keeps_initial_volume():
   assert sound.chime_volume == sound.current_volume == 0.1
 
 
-@pytest.mark.parametrize("name", ("prompt", "promptRepeat", "promptDistracted", "preAlert", "warningSoft", "warningImmediate"))
+@pytest.mark.parametrize("name", ("prompt", "promptRepeat", "promptDistracted", "preAlert", "warningSoft", *IMMEDIATE_WARNINGS))
 def test_other_alerts_keep_current_sound_and_volume_even_when_preempting_old_chime(name):
   sound, alerts, _ = soundd()
   sound.spl_filter_weighted.update(39)
@@ -129,19 +133,24 @@ def test_other_alerts_keep_current_sound_and_volume_even_when_preempting_old_chi
   expected = sound.loaded_sounds[getattr(alerts, name)][:4096] * sound.current_volume
   np.testing.assert_array_equal(sound.get_sound_data(4096), expected)
   assert sound.chime_volume is None
-  if name == "warningImmediate":
+  if name in IMMEDIATE_WARNINGS:
     assert sound.ramp_start_volume == sound.calculate_volume(39)
+    assert sound.ramp_start_time > 0
+  else:
+    assert sound.ramp_start_time == 0
 
 
-def test_quiet_mode_still_mutes_old_engagement_but_not_urgent_warning():
+@pytest.mark.parametrize("name", IMMEDIATE_WARNINGS)
+def test_quiet_mode_still_mutes_old_engagement_but_not_urgent_warning(name):
   sound, alerts, _ = soundd(quiet=True)
   sound.update_alert(alerts.engage)
   assert not np.any(sound.get_sound_data(4096))
-  sound.update_alert(alerts.warningImmediate)
+  sound.update_alert(getattr(alerts, name))
   assert np.any(sound.get_sound_data(4096))
 
 
-def test_missing_optional_assets_fall_back_without_breaking_alerts(monkeypatch):
+@pytest.mark.parametrize("name", IMMEDIATE_WARNINGS)
+def test_missing_optional_assets_fall_back_without_breaking_alerts(monkeypatch, name):
   original_open = wave.open
 
   def open_audio(path, mode):
@@ -156,7 +165,7 @@ def test_missing_optional_assets_fall_back_without_breaking_alerts(monkeypatch):
   sound.update_alert(alerts.engage)
   assert sound.active_sound is sound.loaded_sounds[alerts.engage]
   assert sound.chime_volume is None
-  sound.update_alert(alerts.warningImmediate)
+  sound.update_alert(getattr(alerts, name))
   assert np.any(sound.get_sound_data(4096))
 
 

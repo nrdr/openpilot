@@ -119,8 +119,8 @@ def test_ready_pid_and_angle_displays_preserve_normal_values(display):
   strip, pid, angle = display
   assert strip(Messages("pidState", active=True)).value == "4.2°"
   assert pid(Messages("pidState", active=True)).value == "4.2°"
-  assert strip(Messages("angleState", active=True)).value == "3.5°"
-  assert angle(Messages("angleState", active=True)).value == "3.5°"
+  assert strip(Messages("angleState", active=True)).value == "4.2°"
+  assert angle(Messages("angleState", active=True)).value == "4.2°"
   assert strip(Messages("torqueState", active=True)).value == "torque"
   assert pid(Messages("pidState", active=False)).value == "-"
   assert angle(Messages("angleState", active=False)).value == "-"

@@ -28,6 +28,9 @@ sections:
     widget: toggle
     title: Always-On Driver Monitoring
     description: Enable driver monitoring even when sunnypilot is not engaged.
+    enablement:
+    - type: not
+      condition: {type: param, key: AlwaysOnDMLock, equals: true}
   - key: IsMetric
     widget: toggle
     title: Use Metric System

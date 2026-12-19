@@ -13,6 +13,7 @@ import pytest
 from opendbc.car import apply_hysteresis
 from opendbc.car.honda.values import CAR, HondaFlags
 from opendbc.car.structs import car
+from opendbc.sunnypilot.car.interfaces import has_bsm
 from openpilot.nrdr.ui.icbm import icbm_available
 from openpilot.common.constants import CV
 
@@ -40,8 +41,8 @@ def definitions(relative, names, env, *, class_name=None):
   path = ROOT / relative
   tree = ast.parse(path.read_text(encoding="utf-8"))
   body = tree.body if class_name is None else next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == class_name).body
-  selected = [n for n in body if isinstance(n, (ast.FunctionDef, ast.ClassDef)) and n.name in names or
-              isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id in names for t in n.targets)]
+  selected = [n for n in body if (isinstance(n, (ast.FunctionDef, ast.ClassDef)) and n.name in names) or
+              (isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id in names for t in n.targets))]
   assert selected
   future = ast.ImportFrom(module="__future__", names=[ast.alias(name="annotations")], level=0)
   exec(compile(ast.fix_missing_locations(ast.Module(body=[future, *selected], type_ignores=[])), str(path), "exec"), env)
@@ -253,7 +254,7 @@ def test_interface_admission_and_cleanup_preserve_saved_choice(saved, available,
   params = Params({} if saved is None else {KEY: saved})
   env = {"Params": lambda: pytest.fail("Injected Params was not forwarded"), "cloudlog": Mock(),
          "set_speed_limit_assist_availability": Mock(), "STATSLOGSP": Mock(),
-         "structs": NS(CarParams=NS(SteerControlType=NS(angle=2)))}
+         "structs": car}
   definitions(INTERFACES, {"_enforce_torque_lateral_control", "_initialize_intelligent_cruise_button_management",
                          "_initialize_torque_lateral_control", "_cleanup_unsupported_params", "setup_interfaces"}, env)
   cp.to_dict = dict
@@ -273,7 +274,7 @@ def test_ui_preserves_choice_and_uses_admitted_state_not_saved_preference(saved,
   cp, sp = car_params(available=mode != "unavailable", op_long=mode == "op_long", pcm_speed=mode == "pending_on")
   ui = NS(CP=None if mode == "missing_cp" else cp, CP_SP=None if mode == "missing_sp" else sp,
           params=Params({} if saved is None else {KEY: saved}), has_longitudinal_control=mode == "op_long", has_icbm=True)
-  env = {"car": car, "icbm_available": icbm_available}
+  env = {"car": car, "has_bsm": has_bsm, "icbm_available": icbm_available}
   definitions(UI, {"_enforce_constraints"}, env, class_name="UIStateSP")
   for _ in range(3):
     env["_enforce_constraints"](ui)
@@ -288,7 +289,7 @@ def test_ui_missing_persistent_sp_does_not_keep_previous_active_capability():
 
   cp, sp = car_params()
   ui = NS(CP=cp, CP_SP=sp, params=Params({KEY: True}), has_icbm=True, has_longitudinal_control=False)
-  env = {"car": car, "icbm_available": icbm_available, "messaging": Mock(), "custom": NS(CarParamsSP=object)}
+  env = {"car": car, "has_bsm": has_bsm, "icbm_available": icbm_available, "messaging": Mock(), "custom": NS(CarParamsSP=object)}
   definitions(UI, {"update_params", "_enforce_constraints"}, env, class_name="UIStateSP")
 
   def enforce():

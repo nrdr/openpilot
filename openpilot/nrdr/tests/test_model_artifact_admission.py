@@ -38,6 +38,15 @@ def test_local_trial_picker_and_runner_pin_the_same_bytes_and_camera(tmp_path, r
   camera = (1344, 760)
   assert admission.verified_rebuild_bundles(tmp_path, camera) == []
   path.write_bytes(payload)
+  # An exact old trial is still the wrong tinygrad ABI. Never relabel the real pin.
+  if entry['tinygrad_ref'] != admission.TINYGRAD_RUNTIME_REF:
+    assert admission.verified_rebuild_bundles(tmp_path, camera) == []
+    stale = bundle(path, compiler_ref=entry['tinygrad_ref'])
+    stale.ref = stale.internalName = entry['ref']
+    with pytest.raises(admission.ModelAdmissionError):
+      admission.admit_selected_artifact(path, stale, camera, device='QCOM')
+  entry['tinygrad_ref'] = admission.TINYGRAD_RUNTIME_REF
+  manifest.write_text(json.dumps(runtime))
   assert admission.verified_rebuild_bundles(tmp_path, camera) == [entry]
   assert admission.verified_rebuild_bundles(tmp_path, (1928, 1208)) == []
   selected = bundle(path, compiler_ref=entry['tinygrad_ref'])
@@ -78,6 +87,33 @@ def test_pinned_precompiled_hash_cannot_admit_pointer_or_different_contents(tmp_
     admission.admit_default_artifact(path)
 
 
+def test_stock_and_fused_warps_cannot_share_pins_or_use_compiler_sidecars(tmp_path, runtime):
+  stock = tmp_path / 'big_driving_warp_1344x760_tinygrad.pkl'
+  fused = tmp_path / 'modeld_v2' / 'models' / stock.name
+  fused.parent.mkdir(parents=True)
+  stock.write_bytes(b'stock')
+  fused.write_bytes(b'fused')
+  runtime['precompiled'][stock.name] = admission.artifact_sha256(stock)
+  runtime['portable_warps'] = {fused.name: admission.artifact_sha256(fused)}
+  assert admission.admit_default_artifact(stock) == stock
+  assert admission.admit_default_artifact(fused) == fused
+  for path, payload in ((stock, b'fused'), (fused, b'stock')):
+    path.write_bytes(payload)
+    admission.write_artifact_record(path, camera=(1344, 760))
+    with pytest.raises(admission.ModelAdmissionError):
+      admission.admit_default_artifact(path)
+
+
+def test_compiled_warp_requires_matching_camera_stamp(tmp_path, runtime):
+  path = tmp_path / 'driving_warp_1344x760_tinygrad.pkl'
+  path.write_bytes(b'compiled warp')
+  admission.write_artifact_record(path, camera=(1928, 1208))
+  with pytest.raises(admission.ModelAdmissionError, match='Warp camera mismatch'):
+    admission.admit_default_artifact(path)
+  admission.write_artifact_record(path, camera=(1344, 760))
+  assert admission.admit_default_artifact(path) == path
+
+
 def test_model_ref_is_never_assumed_to_be_compiler_ref(tmp_path, runtime):
   path = tmp_path / 'selected.pkl'
   path.write_bytes(b'legacy')
@@ -93,6 +129,8 @@ def test_model_ref_is_never_assumed_to_be_compiler_ref(tmp_path, runtime):
 def test_portable_admission_requires_catalog_hash_and_preserves_verified_rebuild(tmp_path, runtime):
   path = tmp_path / 'portable.pkl'
   path.write_bytes(b'SPTGPLN1test payload')
+  with pytest.raises(admission.ModelAdmissionError):
+    admission.admit_selected_artifact(path, bundle(path, 'unknown-compiler'), (1344, 760))
   selected = bundle(path, next(iter(admission.PLAIN_ARTIFACT_REFS)))
   assert admission.admit_selected_artifact(path, selected, (1344, 760)) == path
   selected.models[0].artifact.downloadUri.sha256 = '0' * 64
@@ -214,16 +252,18 @@ def test_rebuild_uses_existing_native_or_legacy_compiler(tmp_path, runtime, monk
   calls = []
   def compile_model(command, **kwargs):
     calls.append((command, kwargs))
-    Path(command[command.index('--output') + 1]).write_bytes(b'compiled model')
+    output = command[4] if kind == 'native_onnx' else command[command.index('--output') + 1]
+    Path(output).write_bytes(b'compiled model')
   monkeypatch.setattr(model_rebuild.subprocess, 'run', compile_model)
   record = model_rebuild.build(selected, original, tmp_path, (1344, 760))
   command, options = calls[0]
   assert record['verified'] is False and record['model_ref'] == selected['ref']
   assert original.read_bytes() == b'upstream artifact'
   if kind == 'native_onnx':
-    assert command[2] == 'openpilot.nrdr.tools.model_compile'
-    assert command[command.index('--onnx') + 1] == str(source.resolve())
-    assert '--out-of-band' in command and options['env']['IMAGE'] == '2' and options['env']['FLOAT16'] == '1'
+    assert command[2] == 'openpilot.sunnypilot.modeld_v2.compile_modeld_v2'
+    assert command[3] == str(source.resolve())
+    assert command[command.index('--device-input') + 1] == '*'
+    assert '--out-of-band' not in command and options['env']['IMAGE'] == '2' and options['env']['FLOAT16'] == '1'
   else:
     assert command[2] == 'openpilot.sunnypilot.modeld_v2.compile_modeld'
     assert '--vision-onnx' in command and '--policy-onnx' in command

@@ -213,6 +213,9 @@ class BackupManagerSP:
       if param.lower() in backupable_set_lower:
         # Find real param name (with correct casing)
         real_param = next(p for p in backupable_params if p.lower() == param.lower())
+        if real_param == "AlwaysOnDM" and self.params.get_bool("AlwaysOnDMLock"):
+          skipped_count += 1
+          continue
         try:
           save_param_from_base64_encoded_string(real_param, encoded_value)
           restored_count += 1

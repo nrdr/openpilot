@@ -6,7 +6,7 @@ import subprocess
 from collections.abc import Callable
 from decimal import Decimal
 from enum import IntEnum
-import pyray as rl
+import raylib_nb as rl
 
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.structs import car
@@ -340,7 +340,6 @@ class LateralTuningLayout(Widget):
       lines.append(f"steerRatio: {float(CP.steerRatio):g}")
       lines.append(f"steerActuatorDelay: {float(CP.steerActuatorDelay):g} s")
       lines.append(f"wheelbase: {float(CP.wheelbase):g} m")
-      lines.append(f"mass: {float(CP.mass):.0f} kg")
     except Exception:
       pass
 

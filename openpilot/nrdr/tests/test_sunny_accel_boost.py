@@ -24,6 +24,8 @@ from opendbc.car.honda.values import CAR, HondaFlags
 from openpilot.nrdr.tests import test_non_honda_longitudinal as h
 
 BASE = '963bc4a5fc842e009ab2cb1770126cc555519a76'
+PORT = '4214cd9a1b50824c7f9f4fa9e0b52eeed7d1d581'
+POLICY = 'openpilot/nrdr/features/longitudinal/longitudinal_planner.py'
 BOOST = h.SUNNY + 'accel_boost.py'
 UPSTREAM = h.ROOT / 'openpilot/nrdr/tests/fixtures/accel_boost_sp_8cf6ff9a.py.txt'
 UPSTREAM_BLOB = 'd2bb8b3b64f784aaeb48c32285ae585467f2f430'
@@ -247,7 +249,7 @@ class Mpc(h.FakePlannerMpc):
 @pytest.fixture(scope='module')
 def preport_sources():
   return {path: subprocess.check_output(['git', '-C', str(h.ROOT), 'show', f'{BASE}:{path}']).decode()
-          for path in (h.CORE + 'longitudinal_planner.py', h.SUNNY + 'longitudinal_planner.py')}
+          for path in (h.CORE + 'longitudinal_planner.py', h.SUNNY + 'longitudinal_planner.py', POLICY)}
 
 
 def planners(boost_env, preport_sources, cp, sp, enabled=False, tune_scale=1., roen=False, boost_module=None, set_speed=None):
@@ -262,7 +264,8 @@ def planners(boost_env, preport_sources, cp, sp, enabled=False, tune_scale=1., r
     from openpilot.sunnypilot.selfdrive.controls.lib.e2e_set_speed.tests.helpers import FakeParams
     env.update(E2ESetSpeedController=lambda: E2ESetSpeedController(params=FakeParams(ExperimentalModeSetSpeed=set_speed)),
                approach_accel=approach_accel)
-  nrdr_class = h.definitions(h.ROOT / 'openpilot/nrdr/features/longitudinal/longitudinal_planner.py', env)['NrdrLongitudinalPlanner']
+  nrdr_class = h.definitions(h.ROOT / POLICY, env)['NrdrLongitudinalPlanner']
+  preport_policy = load_text(preport_sources[POLICY], env, BASE + ':' + POLICY)['NrdrLongitudinalPlanner']
 
   def nrdr_factory(CP, SP, _tune):
     obj = nrdr_class.__new__(nrdr_class)
@@ -272,6 +275,9 @@ def planners(boost_env, preport_sources, cp, sp, enabled=False, tune_scale=1., r
     obj.settings_generation = 1
     obj.v_ego_stopping = CP.deprecated.vEgoStopping
     obj.cruise_scale, obj.cruise_overspeed_allowance = 1., 0.
+    if baseline:
+      # The pinned planner calls the former four-argument speed-target policy.
+      obj.cruise_target = preport_policy.cruise_target.__get__(obj)
     obj.standstill_gap_extra = obj.standstill_gap_requested = 0.
     obj.roen_acceleration_limits, obj.launch_armed = roen, False
     return obj
@@ -318,6 +324,7 @@ def test_off_exact_planner_parity_against_preport(boost_env, preport_sources, ca
   ci, _ = interface(car, interceptor=interceptor, pcm_mode=mode)
   actual, base = planners(boost_env, preport_sources, ci.CP, ci.CP_SP)
   rng = np.random.default_rng(2089)
+  previous_stop = False
   for frame in range(320):
     now = 10_000_000_000 + frame * 50_000_000
     boost_env[1][0] = now
@@ -335,7 +342,10 @@ def test_off_exact_planner_parity_against_preport(boost_env, preport_sources, ca
     sm.target_limit = 15. if frame % 5 == 0 else 100.
     actual.update(copy.deepcopy(sm))
     base.update(copy.deepcopy(sm))
-    for name in ('output_a_target', 'output_should_stop', 'a_cruise', 'allow_throttle', 'fcw', 'prev_accel_clip', 'seen_cruise_target'):
+    # Upstream holds the last stop for one more 50 ms frame before releasing.
+    assert actual.output_should_stop == (base.output_should_stop or previous_stop), frame
+    previous_stop = base.output_should_stop
+    for name in ('output_a_target', 'a_cruise', 'allow_throttle', 'fcw', 'prev_accel_clip', 'seen_cruise_target'):
       assert getattr(actual, name) == getattr(base, name), (frame, name)
     assert actual.v_desired_filter.x == base.v_desired_filter.x
     assert actual.mpc.source == base.mpc.source
@@ -395,32 +405,39 @@ def test_enabled_combined_planner_matches_upstream_helper(boost_env, upstream_mo
     assert actual.accel_boost_sp.total_boost == reference.accel_boost_sp.total_boost
 
 
-def test_call_point_is_only_core_planner_change(preport_sources):
+def test_boost_port_only_added_one_call_and_current_planner_preserves_it(preport_sources):
   path = h.CORE + 'longitudinal_planner.py'
   actual = ast.parse((h.ROOT / path).read_text())
   baseline = ast.parse(preport_sources[path])
-  update = next(n for n in ast.walk(actual) if isinstance(n, ast.FunctionDef) and n.name == 'update')
+  port = ast.parse(subprocess.check_output(['git', '-C', str(h.ROOT), 'show', f'{PORT}:{path}']))
+
+  def planner_update(tree):
+    return next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == 'update')
+
   def calls(statement, name):
     return any(isinstance(n, ast.Call) and
                ((isinstance(n.func, ast.Attribute) and n.func.attr == name) or
                 (isinstance(n.func, ast.Name) and n.func.id == name)) for n in ast.walk(statement))
-  insertion = next(i for i, n in enumerate(update.body) if calls(n, 'apply_accel_boost'))
+
+  # Compare the entire original port against its parent, before Bosch-A and the upstream MPC changes.
+  original = planner_update(port)
+  call, = [n for n in original.body if calls(n, 'apply_accel_boost')]
+  original.body.remove(call)
+  assert ast.dump(port) == ast.dump(baseline)
+
+  # The current planner must still make exactly that call, gated against overlapping lifts.
+  update = planner_update(actual)
+  insertion, = [i for i, n in enumerate(update.body) if calls(n, 'apply_accel_boost')]
+  guard = update.body[insertion]
+  assert isinstance(guard, ast.If) and ast.unparse(guard.test) == 'assist_active or not is_e2e or reset_state'
+  assert [ast.dump(n) for n in guard.orelse] == [ast.dump(call)]
+  assert not any(calls(n, 'apply_accel_boost') for n in guard.body)
   assert next(i for i, n in enumerate(update.body) if calls(n, 'launch_accel')) < insertion
+  assert next(i for i, n in enumerate(update.body) if calls(n, 'set_speed_assist')) < insertion
   assert next(i for i, n in enumerate(update.body) if calls(n, 'get_cruise_accel')) < insertion
   candidate_index = next(i for i, n in enumerate(update.body) if isinstance(n, ast.Assign) and
                          any(isinstance(t, ast.Name) and t.id == 'candidates' for t in n.targets))
   assert insertion < candidate_index
-  del update.body[insertion]
-  # Set Speed Assist (zoompilot port) adds its own pieces; strip exactly those and nothing else so the rest stays pinned.
-  def is_set_speed(node):
-    return ((isinstance(node, ast.ImportFrom) and 'e2e_set_speed' in (node.module or '')) or
-            (isinstance(node, ast.FunctionDef) and node.name == 'set_speed_assist') or
-            (isinstance(node, ast.Assign) and any('e2e_set_speed' in ast.dump(t) for t in node.targets)) or
-            (isinstance(node, ast.Assign) and calls(node.value, 'set_speed_assist')))
-  for node in ast.walk(actual):
-    if hasattr(node, 'body') and isinstance(node.body, list):
-      node.body = [n for n in node.body if not is_set_speed(n)]
-  assert ast.dump(actual) == ast.dump(baseline)
 
 
 @pytest.mark.parametrize('gate', ['stock_long', 'non_e2e', 'missing_predictions'])

@@ -139,7 +139,7 @@ def test_pedal_formula_on_off_and_live_changes_preserve_clipping_ramp_and_diseng
     multiplier = float(np.interp(speed, [0., 10.], [.4, 1.])) if personal else gas_interceptor.gas_multiplier(speed, roen)
     request = gas - brake + wind * 3 / 4 if enabled else gas
     expected = min(float(np.clip(multiplier * request, 0., 1.)) if active else 0., last + .004)
-    result = controller.update(NS(longActive=active), NS(out=NS(vEgo=speed)), gas, brake, wind,
+    result = controller.update_gas_interceptor(NS(longActive=active), NS(out=NS(vEgo=speed)), gas, brake, wind,
                                None, frame, roen, wind_brake_enabled=enabled)
     assert controller.gas == expected and result == [(expected, frame // 2)]
     if not active:
@@ -150,6 +150,6 @@ def test_pedal_formula_on_off_and_live_changes_preserve_clipping_ramp_and_diseng
 def test_default_remains_on_and_non_interceptor_emits_no_pedal_frames(monkeypatch):
   monkeypatch.setattr(gas_interceptor, "create_gas_interceptor_command", lambda *args: args)
   controller = gas_interceptor.GasInterceptorCarController(NS(flags=HondaFlags.NIDEC), NS(enableGasInterceptor=False))
-  assert controller.update(NS(longActive=True), NS(out=NS(vEgo=25.)), .2, .1, .1, None, 0, wind_brake_enabled=False) == []
+  assert controller.update_gas_interceptor(NS(longActive=True), NS(out=NS(vEgo=25.)), .2, .1, .1, None, 0, wind_brake_enabled=False) == []
   assert controller.gas == 0.
-  assert gas_interceptor.GasInterceptorCarController.update.__kwdefaults__["wind_brake_enabled"] is True
+  assert gas_interceptor.GasInterceptorCarController.update_gas_interceptor.__kwdefaults__["wind_brake_enabled"] is True

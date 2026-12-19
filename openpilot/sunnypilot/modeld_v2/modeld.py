@@ -8,6 +8,7 @@ See the LICENSE.md file in the root directory for more details.
 
 from collections.abc import Callable
 from functools import partial
+import gc
 import os
 os.environ['GMMU'] = '0'
 import numpy as np
@@ -17,7 +18,7 @@ from setproctitle import setproctitle
 
 import openpilot.cereal.messaging as messaging
 from openpilot.common.hardware import COMMA_HARDWARE
-from openpilot.selfdrive.modeld.helpers import chestnut_present
+from openpilot.selfdrive.modeld.helpers import chestnut_present, wait_for_chestnut
 from openpilot.cereal import log
 from opendbc.car.structs import car
 from openpilot.cereal.services import SERVICE_LIST
@@ -28,6 +29,7 @@ from opendbc.car.car_helpers import get_demo_car_params
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.params import Params
 from openpilot.nrdr.features.model_inputs import LiveAngleLookahead, action_time_input, model_fidx
+from openpilot.common.hardware.usb import cable_connected, usb_host_connected
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.realtime import config_realtime_process, DT_MDL
 from openpilot.common.transformations.camera import DEVICE_CAMERAS
@@ -43,13 +45,15 @@ from openpilot.sunnypilot.modeld_v2.constants import ModelConstants, Plan
 from openpilot.sunnypilot.modeld_v2.meta_helper import load_meta_constants
 from openpilot.sunnypilot.modeld_v2.camera_offset_helper import CameraOffsetHelper
 from openpilot.sunnypilot import jetlink_adapter
+from openpilot.sunnypilot.modeld_v2.light_frame import get_light_warp_matrix
 from openpilot.sunnypilot.livedelay.helpers import get_lat_delay
 from openpilot.sunnypilot.modeld_v2.modeld_base import ModelStateBase
 from openpilot.sunnypilot.modeld_v2.helpers import load_model
+from openpilot.sunnypilot.modeld_v2.frame_fusion import fused_with_warp
 from openpilot.sunnypilot.modeld_v2.model_adapters import get_model_adapter
 from openpilot.sunnypilot.models.helpers import get_active_bundle
 from openpilot.sunnypilot.selfdrive.controls.lib.relc import RoadEdgeLaneChangeController
-from openpilot.nrdr.features.services import admit_selected_artifact, admit_default_artifact
+from openpilot.nrdr.features.services import ModelAdmissionError, admit_selected_artifact, admit_default_artifact
 from openpilot.nrdr.features.lateral.model_source import PTM_LAT_SMOOTH_SECONDS, delay_input, lateral_source, model_uses_plan
 from openpilot.nrdr.features.lateral.lane_guidance import LaneGuidanceMode, lane_guidance_mode_from_params
 from openpilot.nrdr.features.lateral import lateral_speed_bound
@@ -61,7 +65,7 @@ BIG_MODEL_TIMEOUT = 60
 
 def _pkl_exists(path):
   from openpilot.common.file_chunker import get_manifest_path
-  return os.path.exists(path) or os.path.exists(get_manifest_path(path))
+  return os.path.isfile(path) or os.path.isfile(get_manifest_path(path))
 
 
 def _find_driving_pkl(bundle):
@@ -97,7 +101,7 @@ class ModelState(ModelStateBase):
     ModelStateBase.__init__(self)
 
     env_pkl = os.environ.get('COMBINED_MODEL_PKL')
-    if env_pkl and os.path.exists(env_pkl):
+    if env_pkl and _pkl_exists(env_pkl):
       model_bundle = None
     else:
       model_bundle = get_active_bundle(chestnut=chestnut)
@@ -119,11 +123,11 @@ class ModelState(ModelStateBase):
     pkl_path = (admit_selected_artifact(pkl_path, bundle, (cam_w, cam_h), device=device) if bundle is not None
                 else admit_default_artifact(pkl_path))
     cloudlog.warning(f"loading combined pkl: {pkl_path}")
-    jits = load_model(pkl_path)
+    jits = load_model(pkl_path, extend=fused_with_warp(cam_w, cam_h, self.chestnut))
 
     metadata = jits['metadata']
     self.WARP_DEV = metadata.get('warp_dev', 'QCOM') if COMMA_HARDWARE else 'CPU'
-    self.DEV = ('AMD' if self.chestnut else 'QCOM') if COMMA_HARDWARE else 'CPU'
+    self.DEV = device
     self.QUEUE_DEV = self.DEV
     self.adapter = get_model_adapter(jits, cam_w, cam_h, self.DEV, self.QUEUE_DEV, self.WARP_DEV, self.chestnut)
     self.vision_output_slices = self.adapter.vision_output_slices
@@ -160,6 +164,17 @@ class ModelState(ModelStateBase):
     self.adapter.reset_warmup_buffers()
     self.prev_desire[:] = 0
 
+  def clear_turn_desire(self) -> None:
+    for name, queue in self.adapter.input_queues.items():
+      if 'desire' in name and queue.shape[-1] == self.constants.DESIRE_LEN:
+        # written through the host mapping: a tensor op here compiles a kernel mid-drive, ~0.5 s on the first turn
+        buffer = queue.uop.buffer
+        history = np.frombuffer(buffer.as_memoryview(allow_zero_copy=True), dtype=queue.dtype.fmt).reshape(queue.shape)
+        history[..., [log.Desire.turnLeft, log.Desire.turnRight]] = 0
+        if buffer.get_storage().host is None:  # as_memoryview copied non-mapped VRAM
+          from tinygrad.tensor import Tensor
+          buffer.copy_from(Tensor(history, device='NPY')._buffer())
+
   @property
   def mlsim(self) -> bool:
     return bool(self.generation is not None and self.generation >= 11)
@@ -183,7 +198,7 @@ class ModelState(ModelStateBase):
       np.where(inputs[desire_key] - self.prev_desire > .99, inputs[desire_key], 0)
     self.prev_desire[:] = inputs[desire_key]
 
-    for key in ('traffic_convention', 'lateral_control_params', 'action_t'):
+    for key in ('traffic_convention', 'lateral_control_params', 'action_t', 'speed_limit'):
       if key in self.numpy_inputs and key in inputs:
         self.numpy_inputs[key][:] = inputs[key]
     if 'fidx' in self.numpy_inputs:
@@ -191,8 +206,9 @@ class ModelState(ModelStateBase):
 
     if self.adapter.is_native:
       for i, key in enumerate(self._vision_input_names):
-        if key in transforms:
-          self.numpy_inputs['tfm'][i] = transforms[key].reshape(3, 3)
+        self.numpy_inputs['tfm'][i] = transforms[key].reshape(3, 3)
+      if 'light_tfm' in self.numpy_inputs:
+        self.numpy_inputs['light_tfm'][0] = transforms['light'].reshape(3, 3)
     else:
       self.numpy_inputs['tfm'][:, :] = transforms[self._road_key].reshape(3, 3)
       self.numpy_inputs['big_tfm'][:, :] = transforms[self._wide_key].reshape(3, 3)
@@ -284,12 +300,18 @@ def main(demo=False):
   cloudlog.bind(daemon=PROCESS_NAME)
   setproctitle(PROCESS_NAME)
 
-  CHESTNUT = chestnut_present()
+  # A Jetlink phone also connects over USB. An enumerated Chestnut always takes precedence.
+  present = chestnut_present()
+  connecting = cable_connected() and not usb_host_connected() and not jetlink_adapter.link_on()
+  try:
+    CHESTNUT = (present or connecting) and _find_driving_pkl(get_active_bundle(chestnut=True)) is not None
+  except ModelAdmissionError:
+    cloudlog.exception("invalid chestnut selection, retaining the independent small model")
+    CHESTNUT = False
   if CHESTNUT:
-    os.environ['HCQDEV_WAIT_TIMEOUT_MS'] = '3000'
-  JETLINK = jetlink_adapter.prepare(CHESTNUT)  # before going realtime; False unless the user turned JetLink on
-  if not JETLINK:
-    config_realtime_process(7, 54)  # unchanged when JetLink is off; with it, after attach() below
+    from tinygrad.runtime.ops_amd import AMDDevice
+    AMDDevice.wait_timeout_ms = 3000
+  JETLINK = jetlink_adapter.prepare(present or CHESTNUT)
 
   params = Params()
   cap_action_t = params.get_bool("NrdrActionTimeCap")
@@ -297,6 +319,8 @@ def main(demo=False):
   fidx_seconds = np.array([model_fidx(params)], dtype=np.float32)
   params.put_bool("ChestnutLoading", CHESTNUT)
   params.remove("ChestnutActive")
+
+  gc.disable()
 
   # visionipc clients
   while True:
@@ -317,7 +341,9 @@ def main(demo=False):
   while use_extra_client and not vipc_client_extra.connect(False):
     time.sleep(0.1)
 
-  cloudlog.warning(f"connected main cam with buffer size: {vipc_client_main.buffer_len} ({vipc_client_main.width} x {vipc_client_main.height})")
+  cam_w, cam_h = vipc_client_main.width, vipc_client_main.height
+  assert cam_w is not None and cam_h is not None
+  cloudlog.warning(f"connected main cam with buffer size: {vipc_client_main.buffer_len} ({cam_w} x {cam_h})")
   if use_extra_client:
     cloudlog.warning(f"connected extra cam with buffer size: {vipc_client_extra.buffer_len} ({vipc_client_extra.width} x {vipc_client_extra.height})")
 
@@ -330,7 +356,8 @@ def main(demo=False):
     def load_big():
       nonlocal big_model
       try:
-        m = ModelState(cam_w=vipc_client_main.width, cam_h=vipc_client_main.height, chestnut=True)
+        wait_for_chestnut()
+        m = ModelState(cam_w=cam_w, cam_h=cam_h, chestnut=True)
         m.warmup()
         big_model = m
       except Exception:
@@ -339,23 +366,30 @@ def main(demo=False):
     loader.start()
     loader.join(BIG_MODEL_TIMEOUT)
     model = big_model
-    params.put_bool("ChestnutActive", model is not None)
+    if model is None and not params.get_bool("ChestnutRetry"):
+      # a crank can cut the chestnut power during the load, retry once with an onroad cycle
+      cloudlog.error("big model load failed, cycling onroad to retry")
+      params.put_bool("ChestnutRetry", True)
+      params.put_bool("OnroadCycleRequested", True)
+    else:
+      params.put_bool("ChestnutActive", model is not None)
 
-  small_model = ModelState(cam_w=vipc_client_main.width, cam_h=vipc_client_main.height, chestnut=False) if model is None or CHESTNUT else None
+  small_model = ModelState(cam_w=cam_w, cam_h=cam_h, chestnut=False)
   if model is None:
     model = small_model
   if JETLINK:
     # JetLink owns the big model only when no chestnut is fitted (prepare() above)
-    model = jetlink_adapter.attach(model, small_model, vipc_client_main.width, vipc_client_main.height)
-    config_realtime_process(7, 54)
+    model = jetlink_adapter.attach(model, small_model, cam_w, cam_h)
   params.put_bool("ChestnutLoading", False)
-  assert model is not None
   cloudlog.warning(f"models loaded in {time.monotonic() - st:.1f}s, modeld starting")
+
+  config_realtime_process(7, 54)
 
   # messaging
   pub_socks = ["modelV2", "drivingModelData", "cameraOdometry", "modelDataV2SP"] + (["chestnutGpuState"] if CHESTNUT else [])
   pm = PubMaster(pub_socks)
-  sm = SubMaster(["deviceState", "carState", "narrowRoadCameraState", "extrinsicsCalibration", "driverMonitoringState", "carControl", "lateralDelay"])
+  sm = SubMaster(["deviceState", "carState", "narrowRoadCameraState", "extrinsicsCalibration", "driverMonitoringState",
+                  "carControl", "controlsState", "lateralDelay"])
 
   publish_state = PublishState()
   chestnut_state = ChestnutGpuState(pm, model.chestnut) if CHESTNUT else None
@@ -368,12 +402,13 @@ def main(demo=False):
 
   model_transform_main = np.zeros((3, 3), dtype=np.float32)
   model_transform_extra = np.zeros((3, 3), dtype=np.float32)
+  model_transform_light = np.zeros((3, 3), dtype=np.float32)
   live_calib_seen = False
   buf_main, buf_extra = None, None
   meta_main = FrameMeta()
   meta_extra = FrameMeta()
   camera_offset_helper = CameraOffsetHelper()
-
+  camera_offset_helper.load_offset(params)
 
   if demo:
     CP = get_demo_car_params()
@@ -394,10 +429,15 @@ def main(demo=False):
   prev_action = log.ModelDataV2.Action()
 
   DH = DesireHelper()
+  # A joined Jetlink model proxies the active engine, which may not have local queues.
+  local_models = (model, small_model) if CHESTNUT and model is not small_model else (small_model,)
+  desire_frames = [q.shape[0] for m in local_models for name, q in m.adapter.input_queues.items() if 'desire' in name and q.shape[0] > 2]
+  if desire_frames:
+    DH.turn_repulse = min(desire_frames) - 2
   meta_constants = load_meta_constants()
   RELC = RoadEdgeLaneChangeController()
   blendful = Blendful()
-  lane_guidance_mode = LaneGuidanceMode.MODEL_ONLY
+  turn_clear_pending = False
 
   while True:
     # Keep receiving frames until we are at least 1 frame ahead of previous extra frame
@@ -442,7 +482,7 @@ def main(demo=False):
                                      delay_schedule=delay_schedule, v_ego=v_ego)
     if sm.frame % 60 == 0:
       model.PLANPLUS_CONTROL = params.get("PlanplusControl", return_default=True)
-      camera_offset_helper.set_offset(params.get("CameraOffset", return_default=True))
+      camera_offset_helper.load_offset(params)
     # Lane-guidance mode is live and safety-critical. Read it every model frame
     # so selecting Model Only takes effect on the next output, not seconds later.
     lane_guidance_mode = lane_guidance_mode_from_params(params)
@@ -454,6 +494,7 @@ def main(demo=False):
       model_transform_main = get_warp_matrix(device_from_calib_euler, main_intrinsics, False).astype(np.float32)
       model_transform_extra = get_warp_matrix(device_from_calib_euler, dc.wide_road.intrinsics, True).astype(np.float32)
       model_transform_main, model_transform_extra = camera_offset_helper.update(model_transform_main, model_transform_extra, sm, main_wide_camera)
+      model_transform_light = get_light_warp_matrix(device_from_calib_euler, main_intrinsics)
       live_calib_seen = True
 
     traffic_convention = np.zeros(2)
@@ -475,6 +516,7 @@ def main(demo=False):
 
     bufs = {name: buf_extra if 'big' in name else buf_main for name in model.vision_input_names}
     transforms = {name: model_transform_extra if 'big' in name else model_transform_main for name in model.vision_input_names}
+    transforms['light'] = model_transform_light
 
     frame_delay = DT_MDL # compensate for time passed since the frame was captured: current_time - timestamp_eof is 50ms on average
     action_delay = DT_MDL / 2 # middle of the interval between model output (current state) and next frame (expected state)
@@ -498,6 +540,9 @@ def main(demo=False):
     if 'fidx' in model.numpy_inputs:
       inputs['fidx'] = fidx_seconds
 
+    if 'speed_limit' in model.numpy_inputs:
+      inputs['speed_limit'] = np.zeros(1, dtype=np.float32)
+
     model.frame_drop_ratio = frame_drop_ratio
     mt1 = time.perf_counter()
     try:
@@ -505,12 +550,14 @@ def main(demo=False):
                        run_count % round(model.constants.MODEL_FREQ / SERVICE_LIST['chestnutGpuState'].frequency) == 0)
       model_output = model.run(bufs, transforms, inputs, chestnut_state.send if send_chestnut else None)
     except Exception:
-      if not params.get_bool("ChestnutActive"):
+      if not CHESTNUT or not model.chestnut:
         raise
       cloudlog.exception("big model failed, fall back to small")
       params.put_bool("ChestnutActive", False)
-      assert small_model is not None
+      small_model.lat_delay = model.lat_delay
       model = small_model
+      local_models = (model,)
+      long_delay = CP.longitudinalActuatorDelay + model.LONG_SMOOTH_SECONDS
       if chestnut_state is not None:
         chestnut_state.big = False
       run_count = 0
@@ -526,6 +573,8 @@ def main(demo=False):
       posenet_send = messaging.new_message('cameraOdometry')
       mdv2sp_send = messaging.new_message('modelDataV2SP')
 
+      if not sm['carControl'].latActive:
+        prev_action.desiredCurvature = sm['controlsState'].curvature
       blendful_active = desire == log.Desire.none and not DH.lane_turn_held and DH.lane_change_state == log.LaneChangeState.off
       lateral_speed = None
       if speed_bound is not None and 'plan' in model_output and sm.all_checks(['carState', 'carControl']):
@@ -558,7 +607,14 @@ def main(demo=False):
       r_lane_change_prob = desire_state[log.Desire.laneChangeRight]
       lane_change_prob = l_lane_change_prob + r_lane_change_prob
       left_edge, right_edge = RELC.update_and_fill(modelv2_send.modelV2, mdv2sp_send.modelDataV2SP, v_ego)
+      turn_active = DH.turn_frames > 0
       DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge)
+      # a re-pulse sent late in a turn outlives it and reads as another turn coming: drop it once the model has finished the turn
+      turn_clear_pending = (turn_clear_pending or turn_active) and DH.turn_frames == 0
+      if turn_clear_pending and desire_state[log.Desire.turnLeft] + desire_state[log.Desire.turnRight] < 0.1:
+        turn_clear_pending = False
+        for turn_model in local_models:
+          turn_model.clear_turn_desire()
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
       mdv2sp_send.valid = modelv2_send.valid

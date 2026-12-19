@@ -210,6 +210,54 @@ def test_catalog_mismatch_keeps_saved_preference(monkeypatch, helpers):
   assert not params.writes
 
 
+def test_inactive_chestnut_mismatch_logs_once_and_rechecks_changed_catalog(monkeypatch, helpers):
+  warnings = []
+  monkeypatch.setattr(helpers, 'cloudlog', SimpleNamespace(error=warnings.append))
+  key = 'ModelManager_ActiveBundleChestnut'
+  saved = dict(saved_pop(), ref='62bf6fb072880905a4c490f0f4f4a6b3c23346ec')
+  small = dict(saved_pop(), internalName='SCM', ref='small')
+  params = ParamsMemory({key: saved, 'ModelManager_ActiveBundle': small,
+                         'ModelRunnerTypeCache': int(custom.ModelManagerSP.Runner.tinygrad)})
+
+  def tick(raw):
+    # Fetcher reconstructs fresh capnp objects on each loop.
+    helpers.validate_active_bundles(params, {'qcom': [custom.ModelManagerSP.ModelBundle(**small)],
+                                           'chestnut': [custom.ModelManagerSP.ModelBundle(**raw)]})
+
+  other = dict(saved, ref='not-the-saved-model')
+  tick(other)
+  tick(other)
+  assert len(warnings) == 1 and 'chestnut' in warnings[0]
+  tick(saved)
+  assert len(warnings) == 1
+  tick(dict(saved, tinygradRef='new-compiler'))
+  tick(dict(saved, tinygradRef='new-compiler'))
+  assert len(warnings) == 2
+  tick(dict(saved, tinygradRef='second-compiler'))
+  assert len(warnings) == 3
+  params.values[key] = None
+  tick(other)
+  params.values[key] = saved
+  tick(other)
+  assert len(warnings) == 4
+  assert params.values[key] == saved and params.values['ModelManager_ActiveBundle'] == small
+  assert not params.writes
+
+
+def test_cached_local_failure_rechecks_changed_files(monkeypatch, helpers):
+  warnings, checks = [], []
+  monkeypatch.setattr(helpers, 'cloudlog', SimpleNamespace(error=warnings.append))
+  monkeypatch.setattr(helpers, '_local_artifact_state', lambda _: (len(changes),))
+  monkeypatch.setattr(helpers, '_bundle_is_valid_locally', lambda _: checks.append(True) or len(changes) == 1)
+  params, changes = ParamsMemory({'ModelManager_ActiveBundle': saved_pop()}), []
+  for action in ('missing', 'repaired', 'damaged'):
+    for _ in range(2):
+      helpers._validate_active_bundle(params, 'qcom')
+    changes.append(action)
+  assert len(checks) == 3 and len(warnings) == 2
+  assert not params.writes
+
+
 def test_compiler_ref_is_per_bundle_not_model_source_ref_or_catalog_blanket(helpers):
   # Fetching, manifest writes and networking are outside this pure parser test.
   source = Path(__file__).resolve().parents[3] / 'openpilot/sunnypilot/models/fetcher.py'
@@ -264,8 +312,12 @@ def test_verified_cache_repairs_manifest_without_a_download_and_removes_stale_wh
   for i, data in enumerate(bodies):
     Path(get_chunk_name(str(base), i, len(bodies))).write_bytes(data)
     artifact.chunks.append(SimpleNamespace(sha256=hashlib.sha256(data).hexdigest()))
+  artifact.downloadUri.sha256 = hashlib.sha256(b''.join(bodies)).hexdigest()
+  def progress(item, status, percent):
+    item.downloadProgress.status = status
+    item.downloadProgress.progress = percent
   manager = SimpleNamespace(_download_interrupted=lambda: False, _download_chunked=forbidden, _download_file=forbidden,
-                            _sync_artifact_progress=lambda *_: None, _report_status=lambda: None)
+                            _set_progress=progress)
   asyncio.run(namespace['_process_artifact'](manager, artifact, str(tmp_path)))
   assert manifest.read_text() == '2' and not base.exists()
   assert artifact.downloadProgress.status == custom.ModelManagerSP.DownloadStatus.cached

@@ -58,8 +58,9 @@ class TogglesLayoutMici(NavScroller):
           "and MVL live learning. Off restores the usual acceleration behavior."),
     )
     self._accel_boost_toggle.set_enabled(lambda: ui_state.CP is not None and ui_state.has_longitudinal_control)
-    is_metric_toggle = BigParamControl("use metric units", "IsMetric")
-    ldw_toggle = BigParamControl("lane departure warnings", "IsLdwEnabled")
+    ldw_toggle = BigParamControl("lane departure warnings", "IsLdwEnabled",
+                                 description="Warn when you drift across a detected lane line.\n" +
+                                             "Only above 31 mph (50 km/h), with no turn signal.")
     self._lane_centering_panel = LaneCenteringLayoutMici()
     self._lane_centering_btn = BigButton(
       "lane centering",
@@ -69,21 +70,17 @@ class TogglesLayoutMici(NavScroller):
     self._lane_centering_btn.set_click_callback(lambda: gui_app.push_widget(self._lane_centering_panel))
     always_on_dm_toggle = BigParamControl("always-on driver monitor", "AlwaysOnDM",
                                           description="Monitor the driver even when sunnypilot is not engaged.")
-    record_front = BigParamControl("record & upload cabin camera", "RecordFront", toggle_callback=restart_needed_callback)
-    record_mic = BigParamControl("record & upload mic audio", "RecordAudio", toggle_callback=restart_needed_callback,
-                                  description="Record microphone audio while driving. Audio is included in dashcam videos in sunnylink.")
-    enable_openpilot = BigParamControl("enable sunnypilot", "OpenpilotEnabledToggle", toggle_callback=restart_needed_callback)
+    enable_openpilot = BigParamControl("enable sunnypilot", "OpenpilotEnabledToggle", toggle_callback=restart_needed_callback,
+                                       description="Enable to use sunnypilot driver assistance.\n" +
+                                                   "Disable to use your car's stock driver assistance.")
 
     self._scroller.add_widgets([
       self._personality_toggle,
       self._experimental_btn,
       self._accel_boost_toggle,
-      is_metric_toggle,
       ldw_toggle,
       self._lane_centering_btn,
       always_on_dm_toggle,
-      record_front,
-      record_mic,
       enable_openpilot,
     ])
 
@@ -91,17 +88,13 @@ class TogglesLayoutMici(NavScroller):
     self._refresh_toggles = (
       ("ExperimentalMode", self._experimental_btn),
       ("AccelBoostSP", self._accel_boost_toggle),
-      ("IsMetric", is_metric_toggle),
       ("IsLdwEnabled", ldw_toggle),
       ("AlwaysOnDM", always_on_dm_toggle),
-      ("RecordFront", record_front),
-      ("RecordAudio", record_mic),
       ("OpenpilotEnabledToggle", enable_openpilot),
     )
 
     enable_openpilot.set_enabled(lambda: not ui_state.engaged)
-    record_front.set_enabled(False if ui_state.params.get_bool("RecordFrontLock") else (lambda: not ui_state.engaged))
-    record_mic.set_enabled(lambda: not ui_state.engaged)
+    always_on_dm_toggle.set_enabled(not ui_state.params.get_bool("AlwaysOnDMLock"))
 
     if ui_state.params.get_bool("ShowDebugInfo"):
       gui_app.set_show_touches(True)

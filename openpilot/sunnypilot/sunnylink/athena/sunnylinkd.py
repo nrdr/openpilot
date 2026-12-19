@@ -11,19 +11,22 @@ import base64
 import errno
 import gzip
 import json
+import math
+import multiprocessing
 import os
 import ssl
+import sys
 import threading
 import time
 
 from functools import partial
-from openpilot.system.athena.rpc import dispatcher
+from openpilot.system.athena.rpc import boolean, dict_of, dispatcher, list_of, regex
 from openpilot.common.params import Params, ParamKeyType
 from openpilot.common.realtime import set_core_affinity
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.hardware.hw import Paths
-from openpilot.system.athena.athenad import ws_send, jsonrpc_handler, \
-  recv_queue, UploadQueueCache, upload_queue, cur_upload_items, backoff, ws_manage, log_handler, start_local_proxy_shim, upload_handler, stat_handler
+from openpilot.system.athena.athenad import ws_send, jsonrpc_handler, die_with_parent, fork, get_route_source, \
+  recv_queue, UploadQueueCache, upload_queue, backoff, ws_manage, log_handler, start_local_proxy_shim, upload_handler, stat_handler
 from websocket import (ABNF, WebSocket, WebSocketException, WebSocketTimeoutException,
                        create_connection, WebSocketConnectionClosedException)
 
@@ -33,7 +36,7 @@ from openpilot.sunnypilot.models.fetcher import sunnylink_model_catalog_override
 from openpilot.sunnypilot.selfdrive.car.sync_sunnylink_params import update_car_list_param
 from openpilot.sunnypilot.sunnylink.api import SunnylinkApi
 from openpilot.sunnypilot.sunnylink.utils import sunnylink_need_register, sunnylink_ready, get_param_as_byte, save_param_from_base64_encoded_string
-from openpilot.sunnypilot.sunnylink.capabilities import generate_capabilities, CAPABILITY_LABELS
+from openpilot.sunnypilot.sunnylink.capabilities import generate_capabilities, CAPABILITY_LABELS, CAR_CAPABILITY_FIELDS
 from openpilot.sunnypilot.sunnylink.tools.generate_settings_schema import generate_schema
 from openpilot.nrdr.features.services.sunnylink import (
   HONDA_TUNING_WRITE_KEYS, allow_param_write, request_stored_handcrafted_lateral_profile,
@@ -41,17 +44,26 @@ from openpilot.nrdr.features.services.sunnylink import (
 from openpilot.nrdr.features.longitudinal.personality import write_personality
 
 SUNNYLINK_ATHENA_HOST = os.getenv('SUNNYLINK_ATHENA_HOST', 'wss://athena.sunnylink.ai')
+
+# upstream's rpc dispatcher rejects any param without a validator (#39190)
+PARAM_KEY = regex(r'[A-Za-z0-9_]+')
+BASE64 = regex(r'[A-Za-z0-9+/]*={0,2}')
+# startLocalProxy sends the sunnylink token to this uri: only sunnypilot/sunnylink hosts (ssh.sunnypilot.ai)
+SUNNYLINK_PROXY_URI = regex(r'wss://([a-z0-9-]+\.)*(sunnypilot|sunnylink)\.ai(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?')
 HANDLER_THREADS = int(os.getenv('HANDLER_THREADS', "4"))
 LOCAL_PORT_WHITELIST = {8022}
 SUNNYLINK_LOG_ATTR_NAME = "user.sunny.upload"
 SUNNYLINK_RECONNECT_TIMEOUT_S = 70  # FYI changing this will also would require a change on sidebar.cc
-DISALLOW_LOG_UPLOAD = threading.Event()
+# set by an RPC inside a session process, read by the next session after a reconnect
+DISALLOW_LOG_UPLOAD = multiprocessing.get_context("fork").Event()
 
 params = Params()
 
 # Parameters that should never be remotely modified
 BLOCKED_PARAMS = {
   "AdbEnabled",
+  "AlwaysOnDMLock",  # Device-managed monitoring policy.
+  "Blendful",  # LaneGuidanceMode is the sole selector; its custom-model guard must apply.
   "CompletedSunnylinkConsentVersion",
   "CompletedTrainingVersion",
   "DriverLockoutCount",  # Monitoring-owned state, not a user setting.
@@ -64,6 +76,7 @@ BLOCKED_PARAMS = {
   "NrdrHandcraftedLateralRequest",  # Device-generated vehicle/version binding; never accept remote context.
   "OnroadCycleRequested",      # Prevent remote cycle trigger
   "ParamsVersion",         # Device-managed version counter
+  "TorqueControlTuneMigrated",
   "NrdrLiveGasResetStatus",  # Only the device can bind a request or acknowledge its completion.
 }
 
@@ -83,11 +96,12 @@ def handle_long_poll(ws: WebSocket, exit_event: threading.Event | None) -> None:
               threading.Thread(target=sunny_log_handler, args=(end_event, comma_prime_cellular_end_event), name='log_handler'),
               threading.Thread(target=stat_handler, args=(end_event, Paths.stats_sp_root(), True), name='stat_handler'),
             ] + [
-              threading.Thread(target=jsonrpc_handler, args=(end_event, partial(startLocalProxy, end_event),), name=f'worker_{x}')
+              threading.Thread(target=jsonrpc_handler, args=(end_event, partial(startLocalProxy, end_event), SUNNYLINK_PROXY_URI), name=f'worker_{x}')
               for x in range(HANDLER_THREADS)
             ]
 
   for thread in threads:
+    thread.daemon = True
     thread.start()
   try:
     while not end_event.wait(0.1):
@@ -116,10 +130,6 @@ def handle_long_poll(ws: WebSocket, exit_event: threading.Event | None) -> None:
   finally:
     end_event.set()
     comma_prime_cellular_end_event.set()
-    for thread in threads:
-      cloudlog.debug(f"sunnylinkd athena.joining {thread.name}")
-      thread.join()
-      cloudlog.debug(f"sunnylinkd athena.joined {thread.name}")
 
 
 def ws_recv(ws: WebSocket, end_event: threading.Event) -> None:
@@ -168,7 +178,7 @@ def sunny_log_handler(end_event: threading.Event, comma_prime_cellular_end_event
   comma_prime_cellular_end_event.set()
 
 
-@dispatcher.add_method
+@dispatcher.add_method(enabled=boolean)
 def toggleLogUpload(enabled: bool):
   DISALLOW_LOG_UPLOAD.clear() if enabled and DISALLOW_LOG_UPLOAD.is_set() else DISALLOW_LOG_UPLOAD.set()
 
@@ -191,6 +201,7 @@ def getParamsMetadata() -> str:
     schema = generate_schema()
     schema["capabilities"] = generate_capabilities()
     schema["capability_labels"] = CAPABILITY_LABELS
+    schema["car_capability_fields"] = CAR_CAPABILITY_FIELDS
     schema["default_model"] = DEFAULT_MODEL
     schema["default_big_model"] = DEFAULT_BIG_MODEL
     schema["chestnut_active"] = params.get_bool("ChestnutActive")
@@ -201,7 +212,7 @@ def getParamsMetadata() -> str:
     raise
 
 
-@dispatcher.add_method
+@dispatcher.add_method(params_keys=list_of(PARAM_KEY), compression=boolean)
 def getParams(params_keys: list[str], compression: bool = False) -> str | dict[str, str]:
   params = Params()
   available_keys: list[str] = [k.decode('utf-8') for k in Params().all_keys()]
@@ -229,6 +240,8 @@ def getParams(params_keys: list[str], compression: bool = False) -> str | dict[s
         value = str(int(saved_controller(params, bosch_radar_available=controller_caps.get("nrdr_bosch_radar_controller_available") is True))).encode()
       if key == "NrdrLateralController" and controller_caps.get("nrdr_angle_controller_available") is True:
         value = b"3"
+      if key == "TorqueControlTune" and value is None:
+        value = b""  # Default (v1.0) is distinct from an explicit v0.0.
       if value is None:
         value = get_param_as_byte(key, get_default=True)
       if value is None:
@@ -252,7 +265,7 @@ def getParams(params_keys: list[str], compression: bool = False) -> str | dict[s
 
 
 def _vehicle_tuning_capabilities() -> dict:
-  """Fail-closed vehicle capabilities for NRDR's remote tuning controls."""
+  """Fail-closed vehicle capabilities for nrdr's remote tuning controls."""
   try:
     return generate_capabilities(params)
   except Exception:
@@ -286,7 +299,7 @@ def _remote_int_value(value: str, compression: bool, choices: tuple[int, ...] = 
     return None
 
 
-@dispatcher.add_method
+@dispatcher.add_method(params_to_update=dict_of(PARAM_KEY, BASE64), compression=boolean)
 def saveParams(params_to_update: dict[str, str], compression: bool = False) -> None:
   import math
 
@@ -302,6 +315,14 @@ def saveParams(params_to_update: dict[str, str], compression: bool = False) -> N
   retired = RETIRED_TUNING_KEYS.intersection(params_to_update)
   if retired:
     raise ValueError(f"Retired settings cannot be written: {', '.join(sorted(retired))}")
+  torque_tune = None
+  if "TorqueControlTune" in params_to_update:
+    raw = base64.b64decode(params_to_update["TorqueControlTune"], validate=True)
+    if compression:
+      raw = gzip.decompress(raw)
+    if onroad or raw not in (b"", b"0", b"0.0", b"1", b"1.0"):
+      raise ValueError("Select a supported torque tune while parked.")
+    torque_tune = float(raw) if raw else None
   live_gas_selection = None
   long_controller_selection = None
   if CONTROLLER_KEY in params_to_update:
@@ -450,6 +471,10 @@ def saveParams(params_to_update: dict[str, str], compression: bool = False) -> N
     write_onroad = not params.get_bool("IsOffroad")
     if write_onroad and key == "NrdrLateralController":
       raise ValueError("Controller Type cannot be changed after the car starts.")
+    if write_onroad and key == "NrdrDriverMonitoringReminderPercent":
+      raise ValueError("Monitoring reminder timing could not be saved after the car started.")
+    if key == "AlwaysOnDM" and params.get_bool("AlwaysOnDMLock"):
+      raise ValueError("Always-On Driver Monitoring is locked on this device.")
     if write_onroad and key in ("HondaLiveLearningGas", CONTROLLER_KEY, "NrdrPcmSpeedDeadzone", *pcm_selections):
       raise ValueError("Longitudinal modes can only be changed while parked. Applies next drive.")
     if not tuning_write_allowed(params, key, angle_required=angle_required,
@@ -473,7 +498,14 @@ def saveParams(params_to_update: dict[str, str], compression: bool = False) -> N
       continue
 
     try:
-      if key == CONTROLLER_KEY:
+      if key == "TorqueControlTune":
+        if _vehicle_tuning_capabilities().get("torque_allowed") is not True or not params.get_bool("IsOffroad"):
+          raise ValueError("Torque tuning requires a parked torque-steering vehicle.")
+        if torque_tune is None:
+          params.remove(key)
+        else:
+          params.put(key, torque_tune, block=True)
+      elif key == CONTROLLER_KEY:
         if not store_controller_choice(params, long_controller_selection,
                                        available_long_controllers(_vehicle_tuning_capabilities()), stored_cp(params)):
           raise ValueError("Longitudinal controller is no longer available. Refresh settings.")
@@ -548,7 +580,8 @@ def saveParams(params_to_update: dict[str, str], compression: bool = False) -> N
         save_param_from_base64_encoded_string(key, value, compression)
     except Exception as e:
       cloudlog.error(f"sunnylinkd.saveParams.exception {e}")
-      if key in ("NrdrLateralController", CONTROLLER_KEY, "NrdrDriverMonitoringReminderPercent", "HondaLiveLearningGas", "LongitudinalPersonality",
+      if key in ("TorqueControlTune", "NrdrLateralController", CONTROLLER_KEY, "NrdrDriverMonitoringReminderPercent",
+                 "HondaLiveLearningGas", "LongitudinalPersonality",
                  "NrdrPcmSpeedDeadzone", "NrdrHondaWindBrake", *pcm_selections, *tuning_selections):
         raise ValueError("Setting could not be saved. Refresh settings to read the device's selection.") from e
 
@@ -572,7 +605,37 @@ def startLocalProxy(global_end_event: threading.Event, remote_ws_uri: str, local
   return start_local_proxy_shim(global_end_event, local_port, ws)
 
 
+def run_session(ws_uri: str, retries: int) -> None:
+  # each connection gets a fresh process, as in athenad: killing it on a network change drops all of its sockets and threads at once
+  die_with_parent()
+  start = time.monotonic()
+  try:
+    cloudlog.event("sunnylinkd.main.connecting_ws", ws_uri=ws_uri, retries=retries)
+    ws = create_connection(
+      ws_uri,
+      header={"Authorization": f"Bearer {SunnylinkApi(params.get('SunnylinkDongleId')).get_token()}"},
+      enable_multithread=True,
+      sslopt={"cert_reqs": ssl.CERT_NONE if "localhost" in ws_uri else ssl.CERT_REQUIRED},
+      timeout=SUNNYLINK_RECONNECT_TIMEOUT_S,
+    )
+    cloudlog.event("sunnylinkd.main.connected_ws", ws_uri=ws_uri, retries=retries, duration=time.monotonic() - start)
+    UploadQueueCache.initialize(upload_queue)
+    handle_long_poll(ws, None)
+  except Exception as e:
+    if isinstance(e, (ConnectionError, TimeoutError, WebSocketException)):
+      cloudlog.warning(f"sunnylinkd.main.{type(e).__name__}")
+    elif isinstance(e, OSError):
+      name = errno.errorcode.get(e.errno or -1, "UNKNOWN")
+      msg = f"sunnylinkd.main.OSError.{name} ({e.errno})"
+      is_expected_error = e.errno in (errno.ENETDOWN, errno.ENETRESET, errno.ENETUNREACH)
+      cloudlog.warning(msg) if is_expected_error else cloudlog.exception(msg)
+    else:
+      cloudlog.exception("sunnylinkd.main.exception")
+    sys.exit(1)
+
+
 def main(exit_event: threading.Event | None = None):
+  exit_event = exit_event or threading.Event()
   try:
     set_core_affinity([0, 1, 2, 3])
   except Exception:
@@ -582,53 +645,29 @@ def main(exit_event: threading.Event | None = None):
     cloudlog.info("Waiting for sunnylink registration to complete")
     time.sleep(10)
 
-  sunnylink_dongle_id = params.get("SunnylinkDongleId")
-  sunnylink_api = SunnylinkApi(sunnylink_dongle_id)
-  UploadQueueCache.initialize(upload_queue)
-
   update_car_list_param()
 
-  ws_uri = f"{SUNNYLINK_ATHENA_HOST}"
-  conn_start = None
+  # this process only supervises, it has no threads so forking is safe
+  session = route_source = None
   conn_retries = 0
-  while (exit_event is None or not exit_event.is_set()) and sunnylink_ready(params):
-    try:
-      if conn_start is None:
-        conn_start = time.monotonic()
+  try:
+    while not exit_event.is_set() and sunnylink_ready(params):
+      if (new_source := get_route_source()) != route_source:
+        route_source, conn_retries = new_source, 0
 
-      cloudlog.event("sunnylinkd.main.connecting_ws", ws_uri=ws_uri, retries=conn_retries)
-      ws = create_connection(
-        ws_uri,
-        header={"Authorization": f"Bearer {sunnylink_api.get_token()}"},
-        enable_multithread=True,
-        sslopt={"cert_reqs": ssl.CERT_NONE if "localhost" in ws_uri else ssl.CERT_REQUIRED},
-        timeout=SUNNYLINK_RECONNECT_TIMEOUT_S,
-      )
-      cloudlog.event("sunnylinkd.main.connected_ws", ws_uri=ws_uri, retries=conn_retries,
-                     duration=time.monotonic() - conn_start)
-      conn_start = None
-
-      conn_retries = 0
-      cur_upload_items.clear()
-
-      handle_long_poll(ws, exit_event)
-    except (KeyboardInterrupt, SystemExit):
-      break
-    except Exception as e:
-      conn_retries += 1
-      params.remove("LastSunnylinkPingTime")
-
-      if isinstance(e, (ConnectionError, TimeoutError, WebSocketException)):
-        cloudlog.warning(f"sunnylinkd.main.{type(e).__name__}")
-      elif isinstance(e, OSError):
-        name = errno.errorcode.get(e.errno or -1, "UNKNOWN")
-        msg = f"sunnylinkd.main.OSError.{name} ({e.errno})"
-        is_expected_error = e.errno in (errno.ENETDOWN, errno.ENETRESET, errno.ENETUNREACH)
-        cloudlog.warning(msg) if is_expected_error else cloudlog.exception(msg)
-      else:
-        cloudlog.exception("sunnylinkd.main.exception")
-
-    time.sleep(backoff(conn_retries))
+      session, started = fork(run_session, SUNNYLINK_ATHENA_HOST, conn_retries), time.monotonic()
+      retry_at = math.inf
+      while time.monotonic() < retry_at and get_route_source() == route_source and not exit_event.wait(0.1):
+        if retry_at == math.inf and not session.is_alive():
+          conn_retries = 0 if session.exitcode == 0 and time.monotonic() - started > 10 else conn_retries + 1
+          if conn_retries:
+            params.remove("LastSunnylinkPingTime")
+          retry_at = time.monotonic() + backoff(conn_retries)
+      session.kill()
+      session.join()
+  finally:
+    if session is not None:
+      session.kill()
 
   if not sunnylink_ready(params):
     cloudlog.debug("Reached end of sunnylinkd.main while sunnylink is not ready. Waiting 60s before retrying")

@@ -6,7 +6,7 @@ See the LICENSE.md file in the root directory for more details.
 """
 from collections.abc import Callable
 
-import pyray as rl
+import raylib_nb as rl
 from openpilot.common.params import Params
 from openpilot.nrdr.ui.settings_policy import device_tuning_write_allowed as tuning_write_allowed
 from openpilot.system.ui.lib.application import MousePos

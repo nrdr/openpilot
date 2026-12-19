@@ -75,9 +75,11 @@ def build(selection: dict, source_artifact: Path, source_dir: Path, camera: tupl
   with tempfile.TemporaryDirectory(prefix="build-", dir=destination_dir) as staging:
     output = Path(staging) / "compiler.pkl"
     if recipe["model_type"] == "native_onnx":
-      command = [sys.executable, "-m", "openpilot.nrdr.tools.model_compile", "onnx",
-                 "--onnx", str((source_dir / recipe["model_file"]).resolve()), "--output", str(output),
-                 "--device-input", "*", "--benchmark-runs", "3", "--out-of-band"]
+      # Native custom models need a portable graph for camera fusion. The
+      # stock compiler's out-of-band pickle cannot be extended with a warp.
+      command = [sys.executable, "-m", "openpilot.sunnypilot.modeld_v2.compile_modeld_v2",
+                 str((source_dir / recipe["model_file"]).resolve()), str(output),
+                 "--device-input", "*", "--benchmark-runs", "3"]
     else:
       command = [sys.executable, "-m", "openpilot.sunnypilot.modeld_v2.compile_modeld", "--model-type", recipe["model_type"],
                  "--model-size", "x".join(map(str, recipe["model_size"])), "--camera-resolutions", "x".join(map(str, camera)),
@@ -104,7 +106,8 @@ def verify(selection: dict, source_artifact: Path, camera: tuple[int, int]) -> d
   import numpy as np
   from tinygrad.device import Device
   from tinygrad.helpers import DEV
-  from openpilot.sunnypilot.modeld_v2.helpers import load_oob
+  from openpilot.sunnypilot.modeld_v2.frame_fusion import fused_with_warp
+  from openpilot.sunnypilot.modeld_v2.helpers import is_plain_artifact, load_model
   from openpilot.sunnypilot.modeld_v2.model_adapters import get_model_adapter
   from openpilot.sunnypilot.modeld_v2.parse_model_outputs import Parser
 
@@ -121,9 +124,11 @@ def verify(selection: dict, source_artifact: Path, camera: tuple[int, int]) -> d
   # Revoke an earlier admission before executing any changed verification path.
   record["verified"] = False
   write_record(record_path(source_artifact), record)
-  with target.open("rb") as stream:
-    jits = load_oob(stream)
-  adapter = get_model_adapter(jits, *camera, Device.DEFAULT, Device.DEFAULT, Device.DEFAULT)
+  if not is_plain_artifact(target):
+    raise ModelAdmissionError("Expected a portable rebuild with embedded reference frames")
+  chestnut = Device.DEFAULT == "AMD"
+  jits = load_model(str(target), cache=False, extend=fused_with_warp(*camera, chestnut))
+  adapter = get_model_adapter(jits, *camera, Device.DEFAULT, Device.DEFAULT, Device.DEFAULT, chestnut=chestnut)
   frames, transforms, _ = adapter.get_dummy_inputs()
   parser = Parser()
   summaries = []
@@ -134,7 +139,11 @@ def verify(selection: dict, source_artifact: Path, camera: tuple[int, int]) -> d
       frames[name][:] = 16 if frame < 3 else 96
     adapter.copy_frames(frames)
     for name, value in adapter.numpy_inputs.items():
-      if name in ("tfm", "big_tfm"):
+      if name == "tfm" and adapter.is_native:
+        value[:] = np.stack([transforms[key] for key in adapter._vision_input_names])
+      elif name == "light_tfm":
+        value[0] = transforms["light"]
+      elif name in ("tfm", "big_tfm"):
         value[:] = transforms[adapter._road_key if name == "tfm" else adapter._wide_key]
       elif name == "traffic_convention":
         value[:] = [1., 0.]

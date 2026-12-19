@@ -23,7 +23,6 @@ inside the function that needs it.
 from __future__ import annotations
 
 import ctypes
-import pickle
 from pathlib import Path
 
 # what the warp's TinyJit was captured with: sorted(kwargs) of modeld's call
@@ -100,8 +99,15 @@ class Warps:
     path = self.path(cam_w, cam_h, model_w, model_h)
     if not path.is_file():
       raise RuntimeError(f"no warp for {cam_w}x{cam_h} -> {model_w}x{model_h} at {path}")
-    with open(path, 'rb') as f:
-      warp = pickle.load(f)
+    # The stock driving warp is a regular tinygrad pickle, not the fused
+    # modeld_v2 bundle of the same name. Admit it before decoding executable JITs.
+    import numpy as np
+    from openpilot.nrdr.features.services import admit_default_artifact
+    from tinygrad import Device, dtypes
+    from tinygrad.codegen.compile import lower_and_compile
+    from tinygrad_repo.examples.openpilot.helpers import load_pickle
+
+    warp = load_pickle(admit_default_artifact(path, device=Device.DEFAULT))
     if not isinstance(warp, dict) or not {'run', 'input_specs'} <= warp.keys():
       raise RuntimeError(f"{path.name} is not a driving warp: {type(warp).__name__}")
 
@@ -114,12 +120,15 @@ class Warps:
     if names != WARP_INPUT_NAMES:
       raise RuntimeError(f"the warp expects {names}, the frame loop passes {WARP_INPUT_NAMES}")
     specs = warp['input_specs']
+    if set(specs) != set(WARP_INPUT_NAMES) or np.dtype(specs['input_frame'][1]) != np.uint8 or np.dtype(specs['M_inv'][1]) != np.float32:
+      raise RuntimeError("the warp needs uint8 input_frame and float32 M_inv")
     frames, tfm = tuple(specs['input_frame'][0]), tuple(specs['M_inv'][0])
-    if len(frames) != 2 or frames[0] != 2 or tfm != (2, 3, 3):
+    if len(frames) != 2 or frames[0] != 2 or frames[1] <= 0 or tfm != (2, 3, 3):
       raise RuntimeError(f"the warp takes frames {frames} and transforms {tfm}, not two of each")
     made = tuple(getattr(captured.ret, 'shape', ()))
-    if made != (2, 6, model_h // 2, model_w // 2):
-      raise RuntimeError(f"the warp makes {made}, not a {model_w}x{model_h} model's input")
+    if made != (2, 6, model_h // 2, model_w // 2) or captured.ret.dtype != dtypes.uint8:
+      raise RuntimeError(f"the warp does not produce two uint8 {model_w}x{model_h} frames (shape {made})")
+    captured._linear = lower_and_compile(captured._linear)
     return warp
 
 
@@ -169,16 +178,19 @@ class Warp:
       jit(**self._tensors)
     self.wait = Device[self._device].synchronize
     self.wait()
-    self.output = out.as_memoryview(allow_zero_copy=True)
-    self._frames = np.frombuffer(self._view('input_frame'), dtype=np.uint8).reshape(frames_shape)
+    self.output = self._view(out)
+    self._frames = np.frombuffer(self._view(self._tensors['input_frame'].uop.base.buffer), dtype=np.uint8).reshape(frames_shape)
     self._at = [self._frames[i].ctypes.data for i in range(2)]
-    self._tfm = np.frombuffer(self._view('M_inv'), dtype=np.float32).reshape(tfm_shape)
+    self._tfm = np.frombuffer(self._view(self._tensors['M_inv'].uop.base.buffer), dtype=np.float32).reshape(tfm_shape)
     self._replay = jit.captured
     self._inputs = [self._tensors[name].uop.base for name in WARP_INPUT_NAMES]
 
-  def _view(self, name: str) -> memoryview:
-    """The CPU's view of an input buffer, not a copy of it."""
-    return self._tensors[name].uop.base.buffer.as_memoryview(allow_zero_copy=True)
+  @staticmethod
+  def _view(buffer) -> memoryview:
+    # as_memoryview(allow_zero_copy=True) may return a stale copy for unmapped VRAM.
+    if (view := buffer._host_mv()) is None:
+      raise RuntimeError("the warp requires host-mapped buffers")
+    return view
 
   def start(self, frame: int, big_frame: int, tfm, big_tfm) -> None:
     """Warp the camera buffers at these addresses under their transforms.
@@ -201,13 +213,20 @@ def make_coherent(out) -> None:
   the JIT that writes it: that call links its address into the JIT, which
   would keep writing the memory this frees."""
   from tinygrad.device import Device
-  dev = Device[out.device]
-  mem = dev._gpu_alloc(out.nbytes, flags=COHERENT_WRITEBACK)
-  if mem.meta[0].flags & COHERENT_WRITEBACK != COHERENT_WRITEBACK:
-    dev._gpu_free(mem)
-    raise RuntimeError(f"the GPU driver kept back IO-coherent memory (flags {mem.meta[0].flags:#x})")
-  out.deallocate()
-  out.allocate(opaque=mem)
+  iface = Device[out.device].iface
+  if out.base is not out:
+    raise RuntimeError("the warp output must own its storage")
+  mem = iface.alloc(out.nbytes, flags=COHERENT_WRITEBACK)
+  try:
+    flags = mem.meta[0].flags
+    if flags & COHERENT_WRITEBACK != COHERENT_WRITEBACK:
+      raise RuntimeError(f"the GPU driver kept back IO-coherent memory (flags {flags:#x})")
+    if out.is_allocated():
+      out.deallocate()
+    out.allocate(opaque=mem)
+  except Exception:
+    iface.free(mem)
+    raise
 
 
 def reset_queues(queues, arrays, prev_desire=None):
@@ -247,7 +266,10 @@ def reset_for_stock(state, prev_desire=None):
   state_pairs) and the one packed host buffer (packed_input), and the desire
   edge. `state` is the ModelState, or a modeld_v2 native bundle's adapter,
   which keeps the same layout."""
-  return reset_queues([state.input_queues[name] for name in state.state_pairs], (state.packed_input,), prev_desire)
+  # Native modeld swaps input and output banks after each frame. Capture both
+  # now so an odd number of small-model frames cannot leave a stale history.
+  queues = [q for name, nxt in state.state_pairs.items() for q in (state.input_queues[name], state.outputs[nxt])]
+  return reset_queues(queues, (state.packed_input,), prev_desire)
 
 
 def prepare_reset(model):

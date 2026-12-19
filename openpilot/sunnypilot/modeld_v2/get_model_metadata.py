@@ -4,17 +4,15 @@ import pickle
 from tinygrad.nn.onnx import OnnxPBParser
 
 class MetadataOnnxPBParser(OnnxPBParser):
-  def _parse_ModelProto(self) -> dict:
-    obj: dict[str, Any] = {"graph": {"input": [], "output": []}, "metadata_props": []}
-    for fid, wire_type in self._parse_message(self.reader.len):
-      match fid:
-        case 7:
-          obj["graph"] = self._parse_GraphProto()
-        case 14:
-          obj["metadata_props"].append(self._parse_StringStringEntryProto())
-        case _:
-          self.reader.skip_field(wire_type)
-    return obj
+  def parse(self) -> dict:
+    # tinygrad's parse() no longer dispatches to _parse_ModelProto. Only
+    # read declarations: graph nodes and weight tensors are not needed.
+    def graph():
+      return self._parse_fields({"input": [], "output": []}, {11: ("input", self._parse_ValueInfoProto),
+                                                             12: ("output", self._parse_ValueInfoProto)})
+
+    return self._parse_fields({"graph": {"input": [], "output": []}, "metadata_props": []},
+                              {7: ("graph", graph), 14: ("metadata_props", self._parse_StringStringEntryProto)}, self.reader.len)
 
 def _get_name_and_shape(value_info: dict[str, Any]) -> tuple[str, tuple[int, ...]]:
   shape = tuple(int(dim) if isinstance(dim, int) else 1 for dim in value_info["parsed_type"].shape)

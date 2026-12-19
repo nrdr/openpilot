@@ -99,8 +99,8 @@ def _delays(control, source, action_time, frames, speed=8.):
   from opendbc.car.structs import car as car_structs
   from opendbc.car.vehicle_model import VehicleModel
   vm = VehicleModel(car_structs.CarParams.new_message(
-    mass=1840, rotationalInertia=3000, wheelbase=2.75, centerToFront=1.08,
-    steerRatioRear=0, steerRatio=16.5, tireStiffnessFront=200000, tireStiffnessRear=200000))
+    rotationalInertiaPerMass=3000 / 1840, wheelbase=2.75, centerToFront=1.08,
+    steerRatio=16.5, tireStiffnessFrontPerMass=200000 / 1840, tireStiffnessRearPerMass=200000 / 1840))
   cs = NS(vEgo=speed, steeringAngleDeg=0., steeringRateDeg=0., steeringPressed=False, steeringTorque=0.)
   model = NS(meta=NS(laneChangeState=NS(raw=0)), action=NS(lateralSource=source, lateralActionTime=action_time))
   out = []

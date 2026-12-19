@@ -47,19 +47,13 @@ def _parse_tinygrad(path: str) -> OnnxMeta:
   """
   from tinygrad.nn.onnx import OnnxPBParser
 
-  class _MetaParser(OnnxPBParser):
-    def _parse_ModelProto(self) -> dict:
-      obj: dict = {"graph": {"input": [], "output": []}, "metadata_props": []}
-      for fid, wire_type in self._parse_message(self.reader.len):
-        if fid == 7:
-          obj["graph"] = self._parse_GraphProto()
-        elif fid == 14:
-          obj["metadata_props"].append(self._parse_StringStringEntryProto())
-        else:
-          self.reader.skip_field(wire_type)
-      return obj
+  parser = OnnxPBParser(path, load_external_data=False)
+  def graph():
+    return parser._parse_fields({"input": [], "output": []}, {11: ("input", parser._parse_ValueInfoProto),
+                                                             12: ("output", parser._parse_ValueInfoProto)})
 
-  model = _MetaParser(path).parse()
+  model = parser._parse_fields({"graph": {"input": [], "output": []}, "metadata_props": []},
+                               {7: ("graph", graph), 14: ("metadata_props", parser._parse_StringStringEntryProto)}, parser.reader.len)
   meta = OnnxMeta()
   for key, dest in (('input', meta.inputs), ('output', meta.outputs)):
     for vi in model['graph'][key]:

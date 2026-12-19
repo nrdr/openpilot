@@ -18,6 +18,7 @@ from openpilot.nrdr.features.lateral.steer_ratio_tuning import (
 )
 from openpilot.nrdr.hooks.controlsd import vehicle_model_state
 from openpilot.nrdr.params import ParamSnapshot
+from openpilot.selfdrive.car.lateral_gear import Gear, steering_gear_allowed
 from openpilot.sunnypilot.livedelay.helpers import get_lat_delay
 
 POSES = ((-135.0, 5.0, 1.7, 0.035), (47.5, 22.0, -1.2, -0.025),
@@ -39,7 +40,8 @@ def measure_controlsd():
                   and target.value.id == "self" and target.attr == "curvature" for target in node.targets)]
   method.body = method.body[:end + 1] + [ast.Return(value=ast.Attribute(value=ast.Name(id="self", ctx=ast.Load()),
                                                                      attr="curvature", ctx=ast.Load()))]
-  namespace = {"math": math, "vehicle_model_state": vehicle_model_state, "get_lat_delay": get_lat_delay}
+  namespace = {"math": math, "vehicle_model_state": vehicle_model_state, "get_lat_delay": get_lat_delay,
+               "steering_gear_allowed": steering_gear_allowed}
   tree = ast.fix_missing_locations(ast.Module(body=[method], type_ignores=[]))
   # Execute only repository-owned source statements.
   exec(compile(tree, str(path), "exec"), namespace)
@@ -76,9 +78,9 @@ class RecordingVehicleModel(VehicleModel):
 
 def car_params(fingerprint="HONDA_CIVIC", firmware=b"39990-TEG-A010", wheelbase=2.7):
   return SimpleNamespace(brand="honda", carFingerprint=fingerprint, carFw=[SimpleNamespace(ecu="eps", fwVersion=firmware)],
-                         steerRatio=15.38, steerRatioRear=0.0, mass=1462.0, rotationalInertia=2500.0,
+                         steerRatio=15.38, rotationalInertiaPerMass=2500.0 / 1462.0,
                          wheelbase=wheelbase, centerToFront=0.4 * wheelbase,
-                         tireStiffnessFront=192150.0, tireStiffnessRear=202500.0,
+                         tireStiffnessFrontPerMass=192150.0 / 1462.0, tireStiffnessRearPerMass=202500.0 / 1462.0,
                          minSteerSpeed=0.0, steerAtStandstill=True, steerActuatorDelay=0.1)
 
 
@@ -92,7 +94,7 @@ def controls_for(CP, values, pose, stiffness=1.0):
   angle, speed, offset, roll = pose
   live = SimpleNamespace(steerRatio=18.2, steerRatioValid=True, stiffnessFactor=stiffness, angleOffsetDeg=offset, roll=roll)
   CS = SimpleNamespace(steeringAngleDeg=angle, vEgo=speed, standstill=speed == 0.0,
-                       steerFaultTemporary=False, steerFaultPermanent=False)
+                       gearShifter=Gear.drive, steerFaultTemporary=False, steerFaultPermanent=False)
   snapshot = ParamSnapshot(1, values)
   events = []
   controls = SimpleNamespace(CP=CP, nrdr_live_params=SimpleNamespace(snapshot=snapshot),
@@ -164,8 +166,8 @@ def test_controlsd_uses_full_rack_inverse(measure_controlsd, table, pose, stiffn
   assert restored_angle == pytest.approx(angle, abs=1e-7)
   # VM still receives the same live tire stiffness and CP ratio; the rack map
   # owns only this conversion, not a rewrite of the other VM consumers.
-  assert controls.VM.cF == stiffness * CP.tireStiffnessFront
-  assert controls.VM.cR == stiffness * CP.tireStiffnessRear
+  assert controls.VM.cF == stiffness * CP.tireStiffnessFrontPerMass
+  assert controls.VM.cR == stiffness * CP.tireStiffnessRearPerMass
   assert controls.VM.sR == CP.steerRatio
 
 
@@ -180,7 +182,7 @@ def test_snapshot_then_vm_update_then_measurement_with_raw_angle(measure_control
     assert selection is controls.steer_ratio_latch.selection
     assert measured_angle_deg == POSES[0][0] and angle_offset_deg == POSES[0][2]
     assert speed == POSES[0][1] and roll == POSES[0][3]
-    assert VM.cF == 0.65 * controls.CP.tireStiffnessFront
+    assert VM.cF == 0.65 * controls.CP.tireStiffnessFrontPerMass
     return original(selection, VM, measured_angle_deg, speed, roll, angle_offset_deg)
 
   monkeypatch.setattr(SteerRatioSelection, "measured_curvature", capture)

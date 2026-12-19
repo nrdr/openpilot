@@ -12,7 +12,7 @@ from openpilot.nrdr.params.tuning_policy import tuning_write_allowed
 ROOT = Path(__file__).resolve().parents[3]
 TICI = ROOT / "openpilot/nrdr/ui/settings/custom_audio_visuals.py"
 MICI = ROOT / "openpilot/selfdrive/ui/mici/layouts/settings/custom_audio_visuals.py"
-DEVICE = MICI.with_name("device.py")
+DEVICE = MICI.parent / "device/device_layout.py"
 KEY = "NrdrEngagementSoundPack"
 DESCRIPTION = (
   "Choose current or Legacy engagement sounds with their matching volume levels. Other alerts and Quiet Mode are unchanged."
@@ -160,6 +160,8 @@ class TestCustomAudioVisualsUi(unittest.TestCase):
   def test_c4_device_entry_stays_last_after_derived_layout_additions(self):
     cls = _load_class(DEVICE, "DeviceLayoutMici", self.params, methods={"show_event"})
     layout = cls()
+    layout._update_toggles = lambda: None
+    cls.show_event.__globals__["ui_state"].prime_state = SimpleNamespace(start_onroad_fetch_window=lambda: None, is_paired=lambda: True)
     before, extra = object(), object()
     layout._custom_audio_visuals_btn = object()
     layout._scroller._items = [before, layout._custom_audio_visuals_btn, extra]
