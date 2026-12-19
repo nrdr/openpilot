@@ -3,10 +3,50 @@ import ast
 from pathlib import Path
 from types import SimpleNamespace as NS
 
+import numpy as np
 import pytest
+
+from openpilot.common.filter_simple import FirstOrderFilter
+from openpilot.nrdr.features.longitudinal.policy import nrdr_longitudinal_enabled
 
 
 SOURCE = Path(__file__).parents[1] / "ui/onroad/mici_onroad.py"
+
+
+@pytest.mark.parametrize("brand,count", [("honda", 4), ("toyota", 3), (None, 3)])
+def test_distance_bars_follow_the_live_personality_in_the_existing_slot(brand, count):
+  source = Path(__file__).parents[2] / "selfdrive/ui/mici/onroad/long_indicator.py"
+  tree = ast.parse(source.read_text(encoding="utf-8"))
+  cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "LongIndicator")
+  draws = []
+  state = NS(CP=NS(brand=brand) if brand else None, has_longitudinal_control=True, started=False,
+             personality_param=3, sm={"selfdriveState": NS(personality=NS(raw=0))}, received_since_started=lambda _: True)
+  rl = NS(Texture=object, Rectangle=lambda x, y, w, h: NS(x=x, y=y, width=w, height=h),
+          Vector2=lambda x, y: (x, y), Color=lambda r, g, b, a: a,
+          draw_texture_ex=lambda tex, pos, rot, scale, alpha: draws.append((tex.width, tex.height, *pos, alpha)))
+  gui = NS(target_fps=20, texture=lambda name, w, h, **kw: NS(width=w, height=h))
+  env = dict(rl=rl, gui_app=gui, ui_state=state, np=np, FirstOrderFilter=FirstOrderFilter, Widget=object,
+             nrdr_longitudinal_enabled=nrdr_longitudinal_enabled, DIMMED_ICON_ALPHA=0.32,
+             UIStatus=NS(DISENGAGED=0, LAT_ONLY=1), StatusFade=lambda rc: NS(weight=lambda s: 0.))
+  exec(compile(ast.Module(body=[cls], type_ignores=[]), str(source), "exec"), env)
+  indicator = env["LongIndicator"]()
+  indicator.set_should_draw(True)
+  rect = NS(x=0, y=0, width=72, height=240)
+  for profile in (None, 0, 1, 2, 3, 2):
+    state.started = profile is not None
+    if state.started:
+      state.sm["selfdriveState"].personality.raw = profile
+    for _ in range(30):  # settle the real fade filters
+      draws.clear()
+      indicator._render(rect)
+    dial, lead, *bars = draws
+    assert dial[-1] == 0 and lead[-1] < 128
+    assert len(bars) == count
+    lit = state.personality_param if profile is None else profile
+    assert [bar[-1] > 128 for bar in bars] == [i <= lit for i in range(count)]
+    assert bars[0][3] == 119 and bars[-1][3] + bars[-1][1] == 160
+    assert all(x + w / 2 == 36 and w <= 48 for w, _, x, _, _ in bars)
+    assert all(a[0] < b[0] and a[3] + a[1] + 4 <= b[3] for a, b in zip(bars, bars[1:], strict=False))
 
 
 def ball(show, sidebar, status=0):

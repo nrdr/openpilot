@@ -1,6 +1,7 @@
 import numpy as np
 import raylib_nb as rl
 from openpilot.common.filter_simple import FirstOrderFilter
+from openpilot.nrdr.features.longitudinal.policy import nrdr_longitudinal_enabled
 from openpilot.selfdrive.ui.mici.onroad import DIMMED_ICON_ALPHA
 from openpilot.selfdrive.ui.mici.onroad.status import StatusFade
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
@@ -11,9 +12,13 @@ from openpilot.system.ui.widgets import Widget
 class LongIndicator(Widget):
   def __init__(self):
     super().__init__()
-    self._icons = [(self._texture('car', 40, 31), 96), (self._texture('distance_1', 33, 8), 123),
-                   (self._texture('distance_2', 40, 9), 138), (self._texture('distance_3', 48, 10), 155)]
-    self._lit_filters = [FirstOrderFilter(0.0, 0.1, 1 / gui_app.target_fps) for _ in self._icons]
+    car = (self._texture('car', 40, 31), 96)
+    self._three_bars = (car, (self._texture('distance_1', 33, 8), 123), (self._texture('distance_2', 40, 9), 138),
+                        (self._texture('distance_3', 48, 10), 155))
+    # Fit Econ into the original 48 x 41 px bar area below the lead car.
+    self._four_bars = (car, (self._texture('distance_1', 30, 6), 122), (self._texture('distance_2', 36, 6), 132),
+                       (self._texture('distance_2', 42, 7), 143.5), (self._texture('distance_3', 48, 8), 156))
+    self._lit_filters = [FirstOrderFilter(0.0, 0.1, 1 / gui_app.target_fps) for _ in self._four_bars]
     self._alpha_filter = FirstOrderFilter(np.zeros(2), 0.05, 1 / gui_app.target_fps)
     self._status = StatusFade(0.1)
     self._txt_speed_dial = self._texture('speed_dial', 56, 48)
@@ -40,8 +45,9 @@ class LongIndicator(Widget):
     live = ui_state.started and ui_state.received_since_started('selfdriveState')
     personality = ui_state.sm['selfdriveState'].personality.raw if live else ui_state.personality_param
     lit_alpha = 0.9 + (0.63 - 0.9) * disengaged
-    for i, ((txt, y), f) in enumerate(zip(self._icons, self._lit_filters, strict=True)):
-      lit = f.update(self._has_lead if i == 0 else i <= personality + 1)
+    icons = self._four_bars if nrdr_longitudinal_enabled(ui_state.CP) else self._three_bars
+    for i, (txt, y) in enumerate(icons):
+      lit = self._lit_filters[i].update(self._has_lead if i == 0 else i <= personality + 1)
       self._draw_centered(txt, rect, y, (0.35 + (lit_alpha - 0.35) * lit) * icons_alpha)
 
   @staticmethod
