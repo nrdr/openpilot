@@ -44,18 +44,21 @@ def test_selector_at_car_interface_with_stale_active_command(gear):
   assert msg[1][1] & 0x40
 
 
-@pytest.mark.parametrize('gear', ['park', 'reverse'])
-def test_active_pilot_keeps_sending_standby_in_gear(gear):
-  ci = make(CAR.HONDA_PILOT, version=b'39990+TG7+A060\x00\x00')
+@pytest.mark.parametrize('platform,version', [(CAR.HONDA_PILOT, b'39990+TG7+A060\x00\x00'), (CAR.HONDA_CLARITY, None)])
+@pytest.mark.parametrize('gear,speed', [('park', 0.), ('reverse', 0.088)])
+def test_active_honda_keeps_sending_standby_in_gear(platform, version, gear, speed):
+  ci = make(platform, version=version)
   ready(ci)
   cc = structs.CarControl(enabled=True, latActive=True, actuators=dict(steeringAngleDeg=10.)).as_reader()
   sp = custom.CarControlSP.new_message().as_reader()
   car = SimpleNamespace(initialized_prev=True, CI=ci, pm=Mock(), sm=Mock(), can_log_mono_time=1)
   car.sm.valid = {'modelV2': False}
   for selected, expected in [('drive', DRIVE), (gear, STANDBY), (gear, STANDBY), ('unknown', STANDBY)]:
-    cs = structs.CarState(gearShifter=selected, standstill=True).as_reader()
+    # The selector can change before the next control packet, including while creeping.
+    cs = structs.CarState(gearShifter=selected, vEgo=speed, standstill=speed == 0.).as_reader()
     ci.CS.out = cs
     Car.controls_update(car, cs, cc, sp)
+    assert car.CC_prev.latActive == (expected == DRIVE)
     assert car.pm.send.call_args.args[0] == 'sendcan'
     with log.Event.from_bytes(car.pm.send.call_args.args[1]) as batch:
       frame, = [bytes(msg.dat) for msg in batch.sendcan if msg.address == 0xe4]
