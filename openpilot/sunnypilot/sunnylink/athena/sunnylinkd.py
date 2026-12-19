@@ -199,6 +199,13 @@ def getParamsMetadata() -> str:
   """
   try:
     schema = generate_schema()
+    # Upstream clients expect a string. An empty key keeps navigation-only
+    # menus unmatched by any setting on the web, without changing the source.
+    for panel in schema["panels"]:
+      for group in [panel, *panel.get("sections", [])]:
+        for menu in group.get("sub_panels", []):
+          if menu["trigger_key"] is None:
+            menu["trigger_key"] = ""
     schema["capabilities"] = generate_capabilities()
     schema["capability_labels"] = CAPABILITY_LABELS
     schema["car_capability_fields"] = CAR_CAPABILITY_FIELDS

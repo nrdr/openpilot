@@ -5,10 +5,14 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 import base64
+from copy import deepcopy
 import gzip
+import json
+from pathlib import Path
 from unittest.mock import patch
 
 from openpilot.sunnypilot.sunnylink.athena import sunnylinkd
+from openpilot.sunnypilot.sunnylink.tools.generate_settings_schema import DEFINITION_PATH
 from openpilot.common.test import OpenpilotTestCase
 from openpilot.nrdr.features.services.sunnylink import HONDA_TUNING_WRITE_KEYS, ONROAD_WRITE_BLOCKLIST, allow_param_write
 
@@ -18,6 +22,31 @@ def remote_value(value: str, *, compression: bool = False) -> str:
   if compression:
     raw = gzip.compress(raw)
   return base64.b64encode(raw).decode()
+
+
+def test_metadata_preserves_standalone_and_setting_linked_menus():
+  definition = json.loads(Path(DEFINITION_PATH).read_text(encoding="utf-8"))
+  with patch.object(sunnylinkd, "generate_schema", return_value=deepcopy(definition)), \
+       patch.object(sunnylinkd, "generate_capabilities", return_value={}), patch.object(sunnylinkd, "params") as params:
+    params.get_bool.return_value = False
+    wire = json.loads(gzip.decompress(base64.b64decode(sunnylinkd.getParamsMetadata())))
+
+  standalone, linked = [], []
+  for panel in definition["panels"]:
+    for group in [panel, *panel.get("sections", [])]:
+      keys = {item["key"] for item in group.get("items", [])}
+      for menu in group.get("sub_panels", []):
+        if menu["trigger_key"] is None:
+          # The web UI renders menus with unmatched triggers separately, keyed by ID.
+          assert "" not in keys
+          standalone.append(menu["id"])
+          menu["trigger_key"] = ""
+        else:
+          linked.append(menu["trigger_key"])
+
+  assert "nrdr_pidf_ground" in standalone and "Mads" in linked
+  for key, value in definition.items():
+    assert wire[key] == value
 
 
 class TestSunnylinkdMethods(OpenpilotTestCase):
