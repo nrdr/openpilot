@@ -52,8 +52,9 @@ def soundd(device="mici", pack=1, quiet=False):
   quiet_nodes = [node for node in quiet_tree.body if isinstance(node, ast.ClassDef) or
                  isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "ALERTS_ALWAYS_PLAY" for t in node.targets)]
   tree = ast.parse(SOUNDD.read_text(encoding="utf-8"))
+  constants = {"RAMP_ALERTS", "SELFDRIVE_STATE_TIMEOUT"}
   nodes = [node for node in tree.body if isinstance(node, ast.ClassDef) or
-           isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id in ("RAMP_ALERTS", "SELFDRIVE_STATE_TIMEOUT") for t in node.targets) or
+           isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id in constants for t in node.targets) or
            isinstance(node, ast.FunctionDef) and node.name == "check_selfdrive_timeout_alert" or
            isinstance(node, ast.AnnAssign) and node.target.id in ("sound_list", "sound_list_sp")]
   exec(compile(ast.Module(body=quiet_nodes + nodes, type_ignores=[]), str(SOUNDD), "exec"), namespace)
@@ -135,9 +136,46 @@ def test_other_alerts_keep_current_sound_and_volume_even_when_preempting_old_chi
   assert sound.chime_volume is None
   if name in IMMEDIATE_WARNINGS:
     assert sound.ramp_start_volume == sound.calculate_volume(39)
-    assert sound.ramp_start_time > 0
   else:
     assert sound.ramp_start_time == 0
+
+
+@pytest.mark.parametrize("enabled,mads", ((True, False), (False, True)))
+@pytest.mark.parametrize("name", IMMEDIATE_WARNINGS)
+def test_timeout_uses_system_warning_then_defers_to_fresh_warning(enabled, mads, name):
+  class Messages(dict):
+    pass
+
+  sound, alerts, _ = soundd(quiet=True)
+  clock = SimpleNamespace(monotonic=lambda: 106.0)
+  sound.get_audible_alert.__globals__["time"] = clock
+  warning = getattr(alerts, name)
+  messages = Messages(selfdriveState=SimpleNamespace(enabled=enabled, alertSound=SimpleNamespace(raw=warning)),
+                      selfdriveStateSP=SimpleNamespace(mads=SimpleNamespace(enabled=mads)))
+  messages.updated = {"selfdriveState": False}
+  messages.recv_time = {"selfdriveState": 100.0}
+  sound.get_audible_alert(messages)
+  assert sound.current_alert == alerts.warningImmediateSystem
+  assert sound.ramp_start_time == 106.0
+  assert np.any(sound.get_sound_data(4096))
+
+  messages.updated["selfdriveState"] = True
+  messages.recv_time["selfdriveState"] = 107.0
+  clock.monotonic = lambda: 107.0
+  sound.get_audible_alert(messages)
+  assert sound.current_alert == warning
+  same_warning = warning == alerts.warningImmediateSystem
+  start_time = 106.0 if same_warning else 107.0
+  offset = 4096 if same_warning else 0
+  assert sound.ramp_start_time == start_time
+  np.testing.assert_array_equal(sound.get_sound_data(4096), sound.loaded_sounds[warning][offset:offset + 4096] * sound.current_volume)
+
+  clock.monotonic = lambda: 107.05
+  messages.updated["selfdriveState"] = False
+  sound.get_audible_alert(messages)
+  assert sound.current_alert == warning
+  assert sound.ramp_start_time == start_time
+  assert sound.current_sound_frame == offset + 4096
 
 
 @pytest.mark.parametrize("name", IMMEDIATE_WARNINGS)

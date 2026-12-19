@@ -202,6 +202,7 @@ class Soundd(QuietMode):
 
   def get_audible_alert(self, sm):
     if sm.updated['selfdriveState']:
+      self.selfdrive_timeout_alert = False
       new_alert = sm['selfdriveState'].alertSound.raw
       self.update_alert(new_alert)
     elif check_selfdrive_timeout_alert(sm):
