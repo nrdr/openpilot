@@ -2946,7 +2946,7 @@
                   "key": "ExperimentalModeSetSpeed",
                   "widget": "toggle",
                   "title": "Set Speed Assist",
-                  "description": "Helps Experimental Mode approach your set speed when the model holds back. Eases off for predicted slowing, bends and closing leads. Replaces Acceleration Boost while enabled. Requires openpilot longitudinal control; Off keeps the model's own pace.",
+                  "description": "Drive toward your set speed and following distance whenever the driving model holds back. The model still makes every slowdown.",
                   "enablement": [
                     {
                       "type": "any",

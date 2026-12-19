@@ -43,9 +43,8 @@ class LongitudinalTuningLayout(Widget):
   def _initialize_items(self):
     self._set_speed_assist = toggle_item_sp(
       title=tr("Set Speed Assist"), param="ExperimentalModeSetSpeed",
-      description=tr("Helps Experimental Mode approach your set speed when the model holds back. " +
-                     "Eases off for predicted slowing, bends and closing leads. Replaces Acceleration Boost while enabled. " +
-                     "Requires openpilot longitudinal control; Off keeps the model's own pace."),
+      description=tr("Drive toward your set speed and following distance whenever the driving model holds back. " +
+                     "The model still makes every slowdown."),
     )
     self._standstill_gap = option_item_sp(
       param="NrdrStandstillGapExtra",

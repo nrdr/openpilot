@@ -92,9 +92,8 @@ class LongitudinalControllerControl(BigButton):
 def longitudinal_controls():
   set_speed_assist = BigParamControl(
     tr("Set Speed Assist"), "ExperimentalModeSetSpeed",
-    description=tr("Helps Experimental Mode approach your set speed when the model holds back. " +
-                   "Eases off for predicted slowing, bends and closing leads. Replaces Acceleration Boost while enabled. " +
-                   "Requires openpilot longitudinal control; Off keeps the model's own pace."),
+    description=tr("Drive toward your set speed and following distance whenever the driving model holds back. " +
+                   "The model still makes every slowdown."),
   )
   set_speed_assist.set_enabled(lambda: ui_state.is_offroad() or ui_state.has_longitudinal_control)
   return [LongitudinalControllerControl(), mici_reset_button(), set_speed_assist, WindBrakeControl(), StaticFeedforwardControl()]
