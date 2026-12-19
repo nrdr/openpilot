@@ -343,3 +343,16 @@ cornering over 1.0 m/s^2 either way; full authority while the model asked for un
 12.2% of boosting. Without the escalation the stops rose to 0.19 m/s and 17% over 0.3 m/s. A lead
 as a soft trip was rejected: vision leads flicker and it added speed before leads appeared.
 Lead Follow Assist keeps the old 0.5/s rise.
+
+## Rise limit and lead launch (2026-12-18, from zoompilot's later controller)
+
+- The lifted candidate (`a_model + lift`) rises at most `RISE_JERK` (0.2 m/s^3), `LAUNCH_RISE_JERK` (0.6) behind a lead driving
+  off, from engaging on. The model's own rise passes through, and the lift still lets go for the model in one frame. The fade
+  falls at most `FADE_JERK / gap` a second.
+- `lead_launch`: below `MIN_SPEED` the gain may come on behind a confirmed lead that is driving off, held by
+  `modelV2.action.shouldStop` and either blinker.
+- Confirmed lead (`lead_confirmed` in the controller): `radarState.leadOne.present and .radar` (the radar bank; on Honda Bosch-A
+  the 0x280-0x2FF object list, which is the camera's) and comma vision agreeing: `modelV2.leadsV3[0].prob >= 0.5` with its range
+  (`x - RADAR_TO_CAMERA`) within max(2.5 m, 10% of `leadOne.dRel`) of `leadOne.dRel`. zoompilot trusts `lead.radar` alone.
+- Set Speed Assist already wins over the gas-press Accel Boost and upstream's Accel Boost in `longitudinal_planner.py`
+  (`assist_active`), so nothing changed there.

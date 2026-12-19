@@ -14,14 +14,14 @@ from openpilot.common.realtime import DT_MDL as DT
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_set_speed.tests.helpers import FakeParams
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_set_speed import approach
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_set_speed import controller as c
-from openpilot.sunnypilot.selfdrive.controls.lib.e2e_set_speed.controller import E2ESetSpeedController, Inhibit, op_long_cruise_jerk
+from openpilot.sunnypilot.selfdrive.controls.lib.e2e_set_speed.controller import E2ESetSpeedController, Inhibit, lead_confirmed, lead_launch
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_set_speed.tests.helpers import ENGAGED, T_IDXS, build_sm, plan_ramp
 
 V_EGO = 20.
 STANDARD = log.LongitudinalPersonality.standard
 A_CRUISE = 0.5  # the planner's cruise candidate
-RISE = op_long_cruise_jerk(V_EGO)
-SETTLE_FRAMES = round(2. / (op_long_cruise_jerk(40.) * DT)) + 10
+RISE = c.RISE_JERK  # the lifted candidate's rise limit
+SETTLE_FRAMES = round(2. / (c.RISE_JERK * DT)) + 10
 
 
 def run(ctl, n, sm, a_model=0., a_cruise=A_CRUISE, **kwargs):
@@ -65,10 +65,11 @@ def test_idle_resets_at_once(kwargs):
   assert (ctl.inhibit, ctl.lift) == (Inhibit.inactive, 0.)
 
 
-def test_lifts_from_the_first_frame_at_the_rate_limit():
+def test_lifts_from_engaging_at_the_rise_limit():
   ctl = new_controller()
   lifts = [run(ctl, 1, build_sm(V_EGO), a_cruise=1.5) for _ in range(SETTLE_FRAMES)]
-  assert lifts[0] == pytest.approx(RISE * DT)
+  assert lifts[0] == 0.  # engaging starts from the model's candidate, then rises at RISE_JERK
+  assert lifts[1] == pytest.approx(RISE * DT)
   assert max(np.diff([0.] + lifts)) <= RISE * DT + 1e-9
   assert lifts[-1] == pytest.approx(1.5)
   assert ctl.inhibit == Inhibit.none
@@ -258,3 +259,58 @@ def test_approach_follows_the_personality():
   for v in approach.APPROACH_BP:
     relaxed, standard, aggressive = (approach.approach_accel(v, v + FAR, p) for p in (relaxed_p, standard_p, aggressive_p))
     assert relaxed == pytest.approx(standard - 0.15) and aggressive == pytest.approx(standard + 0.15)
+
+
+# Lead launch and the candidate's rise limit (zoompilot e2e_set_speed, "Launch" and "Rise"), with the confirmed lead of
+# lead_confirmed(): leadOne.radar and modelV2.leadsV3[0] agreeing.
+LEAD_D = 8.
+LEAD_V = 3.
+DRIVING_OFF = {'radar': True, 'modelProb': 0.9, 'vLead': LEAD_V, 'aLeadK': 0.3}
+
+
+def launching_sm(v_ego=1., d_rel=LEAD_D, vrel=2., extra=None, model_lead="agrees", **kwargs):
+  if model_lead == "agrees":
+    model_lead = (0.9, d_rel + c.RADAR_TO_CAMERA)
+  return build_sm(v_ego, lead=(d_rel, vrel), lead_extra={**DRIVING_OFF, **(extra or {})}, model_lead=model_lead, **kwargs)
+
+
+def test_candidate_rises_at_the_rise_limit_even_when_the_model_falls():
+  ctl = new_controller()
+  sm = build_sm(V_EGO)
+  outs = [ctl.update(sm, 0., 1.5, **ENGAGED) for _ in range(SETTLE_FRAMES)]
+  assert max(np.diff(outs)) <= RISE * DT + 1e-9
+  # the model's own rise passes through: only the lift is held back
+  assert ctl.update(sm, 0.3, 1.5, **ENGAGED) >= 0.3
+
+
+def test_lead_confirmed_needs_radar_and_the_model_to_agree():
+  sm = launching_sm()
+  assert lead_confirmed(sm, sm['radarState'].leadOne)
+  for kwargs in ({'extra': {'radar': False}}, {'model_lead': None}, {'model_lead': (0.2, LEAD_D + c.RADAR_TO_CAMERA)},
+                 {'model_lead': (0.9, LEAD_D + c.RADAR_TO_CAMERA + 5.)}):
+    sm = launching_sm(**kwargs)
+    assert not lead_confirmed(sm, sm['radarState'].leadOne), kwargs
+
+
+def test_lead_launch_needs_a_confirmed_lead_driving_off():
+  sm = launching_sm()
+  lead = sm['radarState'].leadOne
+  assert lead_launch(lead, 1., True) == 1.
+  assert lead_launch(lead, 1., False) == 0.
+  slowing = launching_sm(extra={'aLeadK': -1.})['radarState'].leadOne
+  assert lead_launch(slowing, 1., True) == 0.
+
+
+def test_launch_lifts_below_walking_pace_behind_a_confirmed_lead():
+  ctl = new_controller()
+  run(ctl, 60, launching_sm(), a_cruise=1.5)
+  assert ctl.launch == 1. and ctl.lift > 0.
+  # the rise there is LAUNCH_RISE_JERK, faster than RISE_JERK
+  assert ctl.lift > RISE * 60 * DT
+
+
+@pytest.mark.parametrize("kwargs", [{'extra': {'radar': False}}, {'model_lead': None}, {'should_stop': True}, {'blinker': True}])
+def test_no_launch_without_a_confirmed_lead_or_with_a_stop_or_blinker(kwargs):
+  ctl = new_controller()
+  run(ctl, 60, launching_sm(**kwargs), a_cruise=1.5)
+  assert ctl.launch == 0. and ctl.lift == 0.
