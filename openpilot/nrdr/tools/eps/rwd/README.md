@@ -9,14 +9,13 @@ authority to replace a Drive image with a different tune.
 The November 15, 2026 audit checked all 17 vehicle folders and their PTM/stock
 categories. [SOURCES.md](SOURCES.md) records the 30 downloaded current PTM/stock
 artifacts, exact source links, and remaining discrepancies. [SHA256SUMS](SHA256SUMS)
-pins those 53 artifacts, the owner-supplied Clarity AnglePTM build 0B, and the
-Stock PlusID and Angle-ATM build 15 packages for both Civic TEG-A010 and Clarity
-TRW-A020. Both Angle-ATM images are guided choices; both Stock PlusID images are archive-only.
+pins the archived and current artifacts, including owner-supplied replacements.
+Both Stock PlusID images are archive-only.
 
 ## Guided catalog
 
 Run `python3 flash.py` over SSH from the repository root. The command-line helper offers an explicit
-26-image menu: 10 torque images, three angle images and 13 stock images, filtered by the EPS
+25-image menu: nine torque images, three angle images and 13 stock images, filtered by the EPS
 software IDs in each container. Old C020 and Clarity files remain stored but are
 no longer menu choices. A valid checksum and matching header are not proof of
 vehicle/controller compatibility.
@@ -31,7 +30,7 @@ vehicle/controller compatibility.
 | TGG-A120 Civic | Added `6640806d` | 1 |
 | TLA-A040 CR-V | Drive `26f5390b`; controller-reference mismatch | 1 |
 | TLA-A220 CR-V | Added `2c992997` | 1 |
-| TRW-A020 Clarity | ClarityMax September PTM (`9e2e9885`); Angle-ATM 0x15 trk1999 (`0a793b10`) | 1; not offered for the plus ID |
+| TRW-A020 Clarity | Owner-supplied Angle-ATM 0x16, 2026-12-13 (`a75b2cba`) | 1; not offered for the plus ID |
 | TXM-A040 Insight | Drive `833a41bf`; controller-reference mismatch | 1 |
 | THR-A020 Odyssey | No PTM file in Drive | 1 added |
 | TJB-A220 RDX | Added `68a6fdb4`; runtime PTM admission remains disabled | 2 added |
@@ -39,17 +38,12 @@ vehicle/controller compatibility.
 
 Missing PTM files are not fabricated or substituted with legacy tunes.
 
-The November 21 AnglePTM image (build 0B, protocol v2) replaces build 0A as the
-manual angle choice. It speaks EPS protocol v2 (0xE4 byte 3 = AUTH | MODE, 0x6A4
-layout 4) and needs opendbc's v2 support (paired openpilot and opendbc PRs, building
-on [openpilot #37](https://github.com/nrdr/openpilot/pull/37) and
-[opendbc #9](https://github.com/nrdr/opendbc/pull/9)); openpilot keeps supporting
-builds 04, 05, 09 and 0A as before. Adding it does not flash the EPS or select
-angle mode. Its header declares the `39990+TRW+A020` ID as well as earlier Clarity
-IDs. The bundled stock and September PTM headers do **not** declare the plus ID:
-do not assume they provide a verified rollback from build 05, 09, 0A or 0B. These
-builds share a software ID; that ID alone cannot confirm which build is installed.
-Build 0A remains in git history (`ac3ab12f`). Container validation is not a bench test of steering or recovery.
+Clarity angle mode accepts EPS status builds 0x15 and 0x16 under protocol v3.
+The original 0x15, 0B and ClarityMax files remain archived, not menu choices.
+The 0x16 header lists the A010 and A020 IDs and `39990+TRW+A020`. The guided
+stock image does **not** list the plus ID. This is not a verified rollback path.
+The software ID is shared across angle builds; runtime recognition uses the
+reported build and still requires valid EPS status and a fresh linear angle.
 
 Adding RDX firmware does not enable RDX lateral-control support. The four
 controller-reference mismatches and Clarity payload changes need separate
@@ -76,7 +70,7 @@ executed. Current source availability is separate from flashing-protocol support
 
 ## Validation
 
-All 50 RWD containers pass their outer file checksum. All 43 `0x5A`
+All 57 containers (including the extensionless WIP) pass their outer file checksum. All 50 `0x5A`
 containers pass the applicable internal checks; the seven `0x31` references
 are intentionally rejected. Three raw binaries are not RWD containers.
 
@@ -89,7 +83,7 @@ malformed containers and bad checksums fail before Panda access.
 Quote paths containing spaces:
 
 ```bash
-python3 check_rwd.py "rwd/39990-TRW-A020 (Honda Clarity)/Proper Torque Mod/ClarityMax-PTM-Latest-092826.rwd"
+python3 check_rwd.py "rwd/39990-TRW-A020 (Honda Clarity)/Proper Torque Mod/39990+TRW+A020-Angle-ATM-20261213-16.rwd"
 python3 check_rwd.py "rwd/**/*.rwd"
 ```
 

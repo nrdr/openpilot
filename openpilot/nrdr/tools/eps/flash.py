@@ -55,6 +55,7 @@ SEED_LOCKOUT_MARKER = "still refused"
 DEFAULT_SEED_TIMEOUT_S = 120.0
 SEED_EXTEND_S = 300.0
 EPS_ADDR = 0x18DA30F1
+CLARITY_EPS_IDS = {"39990,TRW,A010", "39990,TRW,A020", "39990+TRW+A020"}
 DEFAULT_BUS = 1
 PROBE_BUSES = (0, 1)
 
@@ -85,8 +86,7 @@ GUIDED_FLASH_FILES = (
     "39990-TLA-A220 (2021 Honda CR-V)/Legacy and Stock/39990-TLA-A220-stock.rwd",
     "39990-TLA-A220 (2021 Honda CR-V)/Proper Torque Mod/39990-TLA,A220-PTM-20261016b.rwd",
     "39990-TRW-A020 (Honda Clarity)/Legacy and Stock/39990-TRW-A020 (stock).rwd",
-    "39990-TRW-A020 (Honda Clarity)/Proper Torque Mod/39990+TRW+A020-Angle-ATM-20261203-15-trk1999.rwd",
-    "39990-TRW-A020 (Honda Clarity)/Proper Torque Mod/ClarityMax-PTM-Latest-092826.rwd",
+    "39990-TRW-A020 (Honda Clarity)/Proper Torque Mod/39990+TRW+A020-Angle-ATM-20261213-16.rwd",
     "39990-TXM-A040 (2019-2022 Honda Insight)/Legacy and Stock/TXM-A040-STOCK.rwd",
     "39990-TXM-A040 (2019-2022 Honda Insight)/Proper Torque Mod/39990-TXM,A040-PTM.rwd",
 )
@@ -127,11 +127,12 @@ def find_images():
         for relative_path in GUIDED_FLASH_FILES
         if os.path.isfile(os.path.join(RWD_DIR, *relative_path.split("/")))
     }
-    # Preserve the historical escape hatch for an operator's own flat .rwd:
-    # immediately inside rwd/ or beside this script. Nested library files must
-    # be explicitly allowlisted above, so a reference image cannot leak in.
-    files |= set(glob.glob(os.path.join(RWD_DIR, "*.rwd")))
-    files |= set(glob.glob(os.path.join(HERE, "*.rwd")))
+    # Keep loose files for other racks, but don't let an old Clarity download
+    # reappear under another filename beside the script or in rwd/.
+    for directory in (RWD_DIR, HERE):
+        for path in glob.glob(os.path.join(directory, "*.rwd")):
+            if CLARITY_EPS_IDS.isdisjoint(rwd_supported_versions(path) or ()):
+                files.add(path)
     return sorted(files)
 
 
@@ -192,7 +193,8 @@ def rwd_supported_versions(path):
     """Normalized set of part numbers an .rwd supports (its header[3]); None if unparseable."""
     try:
         from rwd_format.x5a import x5a
-        fw = x5a(open(path, "rb").read())
+        with open(path, "rb") as stream:
+            fw = x5a(stream.read())
         return {norm_fw(bytes(v.value)) for v in fw.file_headers[3].values}
     except Exception:
         return None

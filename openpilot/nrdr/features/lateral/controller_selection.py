@@ -96,7 +96,7 @@ def _firmware_family(CP) -> FirmwareControllerProfile | None:
 
 
 def angle_controller_available(CP, CP_SP) -> bool:
-  """Angle mode (EPS build 0x15, protocol v3) is on offer to the Clarity and to a fleet car with an angle profile, when its only EPS
+  """Angle mode (protocol v3) is on offer to the Clarity and to a fleet car with an angle profile, when its only EPS
   image is one of that car's angle PTM images ('+' in both separator slots). A torque PTM image (',') keeps its torque controllers."""
   if getattr(CP, "brand", "") != "honda" or CP_SP is None or not angle_build(CP, CP_SP):
     return False

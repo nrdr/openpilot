@@ -106,7 +106,7 @@ CAPABILITY_LABELS: dict[str, str] = {
   "toyota_enhanced_bsm_available": "Toyota Enhanced BSM available",
   "toyota_tss2": "Toyota TSS2 platform",
   "has_handcrafted_lateral_profile": "Handcrafted lateral profile available",
-  "nrdr_angle_controller_available": "Angle PTM EPS firmware (build 0x15)",
+  "nrdr_angle_controller_available": "Angle PTM EPS firmware (0x15, or 0x16 on Clarity)",
   "nrdr_yaw_controller_available": "Supported Honda PTM Controller",
   "nrdr_firmware_prediction_schedule": "Measured PTM Controller prediction-delay schedule",
   "nrdr_firmware_controller_provisional": "Provisional firmware-specific calibration; confirm the required EPS build before driving",

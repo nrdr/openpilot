@@ -9,11 +9,21 @@ files and vehicle-specific flashing scripts were not promoted to current images.
 The table records 30 unique current artifacts, including unchanged local copies.
 Full hashes for all retained assets are in [SHA256SUMS](SHA256SUMS).
 
+### Clarity TRW-A020 Angle-ATM 0x16 — December 13, 2026
+
+The owner supplied `39990+TRW+A020-Angle-ATM-20261213-16.rwd` (311,445 bytes,
+SHA-256 `a75b2cba62c8448df679162b5e45bf400cc7221f3caeac5d409376436ed13083`).
+It replaces 0x15 trk1999 and ClarityMax in the guided menu. The previous
+images are reference-only. The stock entry and ID filtering are unchanged.
+[Biscuit-Labs #238](https://github.com/Biscuit-Labs/openpilot/pull/238)
+documents the shared v3 protocol; nrdr adds 0x16 only for the Clarity.
+Offline validation does not establish hardware behavior or recovery.
+
 ### Clarity TRW-A020 Angle-ATM replacement — December 3, 2026
 
 The owner supplied `39990+TRW+A020-Angle-ATM-20261203-15-trk1999.rwd` with an
 `INTERNAL_` filename prefix. Only the filename changed. This image replaces
-the November 29 angle package and is a guided choice for the TRW A010 and A020
+the November 29 angle package and was a guided choice for the TRW A010 and A020
 IDs and the plus-delimited A020 ID declared in its header. The stock and
 PTM images are unchanged; neither guided alternative declares the plus ID.
 The replacement passed offline validation, not an on-car flash or recovery test.
@@ -93,7 +103,7 @@ listed for the existing updater; it does not mean a flash or road test occurred.
 | `39990-TLA-A220 (2021 Honda CR-V)/Legacy and Stock/39990-TLA-A220-stock.rwd` | [39990-TLA-A220-stock.rwd](https://drive.google.com/file/d/1JutRnCCLNcaWy0ACf6l8Q0WxtjB9fPhm/view?usp=drivesdk) | `70d38d2e72a8` | Guided |
 | `39990-TLA-A220 (2021 Honda CR-V)/Proper Torque Mod/39990-TLA,A220-PTM-20261016b.rwd` | [39990-TLA,A220-PTM-20261016b.rwd](https://drive.google.com/file/d/1ogQFge5yYAVcAdkHv1qLRODJiugkFSD1/view?usp=drivesdk) | `2c99299725fa` | Guided |
 | `39990-TRW-A020 (Honda Clarity)/Legacy and Stock/39990-TRW-A020 (stock).rwd` | [39990-TRW-A020 (stock).rwd](https://drive.google.com/file/d/1vlSzpspX47bPkrrdqZuL4ZsYwKOi8sFQ/view?usp=drivesdk) | `d08a7f5c18ea` | Guided |
-| `39990-TRW-A020 (Honda Clarity)/Proper Torque Mod/ClarityMax-PTM-Latest-092826.rwd` | [ClarityMax-PTM-Latest-092826](https://drive.google.com/file/d/1inzrNc447YYIvRRmGEeaZYSamm5Jg_6K/view?usp=drivesdk) | `9e2e98857a67` | Guided |
+| `39990-TRW-A020 (Honda Clarity)/Proper Torque Mod/ClarityMax-PTM-Latest-092826.rwd` | [ClarityMax-PTM-Latest-092826](https://drive.google.com/file/d/1inzrNc447YYIvRRmGEeaZYSamm5Jg_6K/view?usp=drivesdk) | `9e2e98857a67` | Reference only |
 | `39990-TVA-A160 (Honda Accord)/Proper Torque Mod/39990-TVA,A160-V300-PTM.rwd` | [39990-TVA,A160-V300-PTM.rwd](https://drive.google.com/file/d/1Ei8IDShMzZQ8WdOdGeIcutz8cuMyQH3c/view?usp=drivesdk) | `42f562c069d3` | Reference: x31 |
 | `39990-TVA-A160 (Honda Accord)/Proper Torque Mod/39990-TVA,A160-V37A-PTM-lite.rwd` | [39990-TVA,A160-V37A-PTM-lite.rwd](https://drive.google.com/file/d/1WOAnaIQknOLMDMqmAnMez-Dvz-EXXIRz/view?usp=drivesdk) | `af57a2365a17` | Reference: x31 |
 | `39990-TVA-A160 (Honda Accord)/Stock/39990-TVA-A160-V9B-Stock.rwd` | [39990-TVA-A160-V9B-Stock.rwd](https://drive.google.com/file/d/1j9qRiocK1v4KHWhBVXalYjY5opBuNaag/view?usp=drivesdk) | `7ad6d49d4a97` | Reference: x31 |

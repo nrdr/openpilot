@@ -128,7 +128,7 @@ class PidfGroundLayout(Widget):
     self._controller.action_item.set_enabled(ui_state.is_offroad() and not angle_required)
     profile = firmware_controller_profile(ui_state.CP, ui_state.CP_SP)
     description = tr("PTM Testing is experimental and starts with the same PTM Timing Off behavior; no new tuning is deployed. " +
-                     "Change while parked. Applies next drive. An EPS on the angle PTM firmware (build 0x15) selects Angle Controller automatically. " +
+                     "Change while parked. Applies next drive. Supported angle firmware (0x15, or 0x16 on Clarity) selects Angle Controller automatically. " +
                      "Angle assistance has unresolved steering dropouts; not for road use.")
     if profile is not None and profile.required_rwd:
       description += " " + tr("Requires the corrected PTM firmware (RWD {}). Older builds report the same EPS version and are not "
