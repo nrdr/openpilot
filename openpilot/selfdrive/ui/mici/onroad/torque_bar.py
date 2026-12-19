@@ -6,6 +6,8 @@ from collections import OrderedDict
 import numpy as np
 import pyray as rl
 from opendbc.car import ACCELERATION_DUE_TO_GRAVITY
+from opendbc.sunnypilot.car.honda.meps_angle_profiles import MAX_LATERAL_ACCEL as HONDA_ATM_MAX_LAT_ACCEL
+from opendbc.sunnypilot.car.honda.values_ext import HondaFlagsSP
 from openpilot.selfdrive.ui.mici.onroad import blend_colors
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus
 from openpilot.system.ui.lib.application import gui_app
@@ -153,6 +155,7 @@ class TorqueBar(Widget):
     self._demo = demo
     self._scale = scale
     self._always = always
+    self._use_atm_gauge_scale = ui_state.params.get("GitBranch") in ("nrdr-development", "nrdr-nightly")
     self._torque_filter = FirstOrderFilter(0, 0.1, 1 / gui_app.target_fps)
     self._torque_line_alpha_filter = FirstOrderFilter(0.0, 0.1, 1 / gui_app.target_fps)
 
@@ -165,7 +168,8 @@ class TorqueBar(Widget):
       return
 
     # torque line
-    if ui_state.sm['controlsState'].lateralControlState.which() in ('angleState', 'curvatureState'):
+    lateral_state = ui_state.sm['controlsState'].lateralControlState.which()
+    if lateral_state in ('angleState', 'curvatureState'):
       controls_state = ui_state.sm['controlsState']
       car_state = ui_state.sm['carState']
       vehicle_parameters = ui_state.sm['vehicleParameters']
@@ -181,6 +185,10 @@ class TorqueBar(Widget):
       roll_compensation = vehicle_parameters.roll * ACCELERATION_DUE_TO_GRAVITY * np.interp(car_state.vEgo, [5, 15], [0.0, 1.0])
       lateral_acceleration = actual_lateral_accel - roll_compensation
       max_lateral_acceleration = ui_state.CP.maxLateralAccel if ui_state.CP else DEFAULT_MAX_LAT_ACCEL
+      if (self._use_atm_gauge_scale and lateral_state == 'angleState' and ui_state.CP is not None and ui_state.CP.brand == 'honda'
+          and ui_state.CP_SP is not None and ui_state.CP_SP.flags & HondaFlagsSP.MEPS_ANGLE_MODE):
+        # Display reference only: the nominal ATM angle envelope, not measured EPS torque or remaining slew margin.
+        max_lateral_acceleration = HONDA_ATM_MAX_LAT_ACCEL
 
       if not car_control.latActive:
         self._torque_filter.update(0.0)
