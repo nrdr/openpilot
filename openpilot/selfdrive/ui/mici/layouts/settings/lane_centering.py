@@ -1,6 +1,5 @@
 """Live mici controls for confidence-gated lane centering."""
 
-from openpilot.cereal import custom
 from openpilot.nrdr.features.lateral.lane_guidance import (
   LaneGuidanceMode,
   lane_guidance_mode_from_params,
@@ -35,7 +34,7 @@ class LaneCenteringLayoutMici(NavScroller):
       select_callback=self._on_lane_guidance_mode,
       font_size=40,
       description="Choose Blendful or Star lane-centering assistance; Off follows the model's path without added correction. " +
-                  "Blendful requires a custom model; Star uses the tuning below.",
+                  "Blendful works with every model except the built-in big model; Star uses the tuning below.",
     )
     self._pause_on_signal_toggle = BigToggle(
       "fade on turn signal",
@@ -86,15 +85,6 @@ class LaneCenteringLayoutMici(NavScroller):
   def _write_allowed() -> bool:
     return tuning_write_allowed(ui_state.params, "LaneGuidanceMode", is_offroad=ui_state.is_offroad())
 
-  @staticmethod
-  def _custom_model_active() -> bool | None:
-    runner = ui_state.params.get("ModelRunnerTypeCache")
-    if runner is None:
-      # This derived cache is cleared during the onroad transition. Missing is
-      # temporarily unknown, not proof that the active runner is stock.
-      return None
-    return runner == custom.ModelManagerSP.Runner.tinygrad
-
   def _settings_writable(self) -> bool:
     return self._write_allowed() and lane_guidance_mode_from_params(ui_state.params) == LaneGuidanceMode.NRDR
 
@@ -102,14 +92,7 @@ class LaneCenteringLayoutMici(NavScroller):
     if not self._write_allowed():
       self._refresh()
       return
-    mode = LANE_GUIDANCE_MODES[LANE_GUIDANCE_LABELS.index(value)]
-    custom_model_active = self._custom_model_active()
-    if mode == LaneGuidanceMode.BLENDFUL and custom_model_active is not True:
-      # BigMultiToggle cycles instead of exposing individually disabled
-      # buttons. Skip Sunny when unavailable OR temporarily unknown, so the
-      # Off -> Sunny -> Star display order cannot trap the user at Off.
-      mode = LaneGuidanceMode.NRDR
-    set_lane_guidance_mode(ui_state.params, mode)
+    set_lane_guidance_mode(ui_state.params, LANE_GUIDANCE_MODES[LANE_GUIDANCE_LABELS.index(value)])
     self._refresh()
 
   def _on_pause_on_signal(self, state: bool) -> None:
@@ -146,12 +129,6 @@ class LaneCenteringLayoutMici(NavScroller):
 
   def _refresh(self) -> None:
     mode = lane_guidance_mode_from_params(ui_state.params)
-    if mode == LaneGuidanceMode.BLENDFUL and self._custom_model_active() is False:
-      # Do not merely disguise an unavailable saved mode. Persist the safe
-      # state once a non-tinygrad runner is confirmed. A missing transition
-      # cache is left untouched until the manager republishes it.
-      set_lane_guidance_mode(ui_state.params, LaneGuidanceMode.MODEL_ONLY)
-      mode = LaneGuidanceMode.MODEL_ONLY
     self._lane_guidance_mode.set_value(LANE_GUIDANCE_LABELS[LANE_GUIDANCE_MODES.index(mode)])
     self._pause_on_signal_toggle.set_checked(
       bool(ui_state.params.get("LaneCenteringPauseOnSignal", return_default=True)))

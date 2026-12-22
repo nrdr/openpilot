@@ -261,13 +261,13 @@ def test_lane_guidance_under_suggested_preserves_marker_and_pending_guard(rpc, o
 
 
 @pytest.mark.parametrize("custom_model", [False, None])
-def test_parked_suggested_marker_does_not_bypass_sunny_model_requirement(rpc, custom_model):
+def test_parked_blendful_saves_without_a_custom_model(rpc, custom_model):
   save, params, caps = rpc
   params.values.update(NrdrSuggestedSettings=True, LaneGuidanceMode=0)
   caps["custom_model_active"] = custom_model
-  with pytest.raises(ValueError, match="non-Default custom model"):
-    save({"LatPScaleStandard": wire(120), "LaneGuidanceMode": wire(2)})
-  assert not params.writes
+  save({"LatPScaleStandard": wire(120), "LaneGuidanceMode": wire(2)})
+  assert params.get("LatPScaleStandard") == 120
+  assert params.get("LaneGuidanceMode") == 2
   assert params.get("NrdrSuggestedSettings") is True
 
 

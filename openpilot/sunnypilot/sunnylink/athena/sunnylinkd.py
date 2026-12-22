@@ -63,7 +63,7 @@ params = Params()
 BLOCKED_PARAMS = {
   "AdbEnabled",
   "AlwaysOnDMLock",  # Device-managed monitoring policy.
-  "Blendful",  # LaneGuidanceMode is the sole selector; its custom-model guard must apply.
+  "Blendful",  # LaneGuidanceMode is the sole selector; its validation must apply.
   "CompletedSunnylinkConsentVersion",
   "CompletedTrainingVersion",
   "DriverLockoutCount",  # Monitoring-owned state, not a user setting.
@@ -472,8 +472,6 @@ def saveParams(params_to_update: dict[str, str], compression: bool = False) -> N
     lane_guidance_selection = _remote_int_value(params_to_update["LaneGuidanceMode"], compression)
     if lane_guidance_selection not in (0, 1, 2):
       raise ValueError("Invalid Lane Centering Method. The selection was not saved.")
-    if lane_guidance_selection == 2 and capabilities.get("custom_model_active") is not True:
-      raise ValueError("Blendful requires a non-Default custom model. The selection was not saved.")
   for key, value in params_to_update.items():
     write_onroad = not params.get_bool("IsOffroad")
     if write_onroad and key == "NrdrLateralController":

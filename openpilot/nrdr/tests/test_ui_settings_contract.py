@@ -90,13 +90,12 @@ class TestUiSettingsContract(unittest.TestCase):
     mode, *tuning = panel["items"]
     self.assertEqual((panel["label"], mode["title"]), ("Lane Centering Method", "Lane Centering Method"))
     self.assertEqual([(option["label"], option["value"]) for option in mode["options"]], [("Off", 0), ("Blendful", 2), ("Star", 1)])
-    self.assertEqual(mode["options"][1]["enablement"], [{"type": "capability", "field": "custom_model_active", "equals": True}])
-    self.assertNotIn("enablement", mode["options"][0])
-    self.assertNotIn("enablement", mode["options"][2])
+    for option in mode["options"]:
+      self.assertNotIn("enablement", option)
     for item in tuning:
       self.assertIn({"type": "param", "key": "LaneGuidanceMode", "equals": 1}, item["enablement"])
     self.assertIn("Off follows the driving model's path", mode["description"])
-    self.assertIn("Blendful requires a custom model", mode["details"])
+    self.assertIn("Blendful works with every model except the built-in big model", mode["details"])
 
   def test_driver_monitoring_first_reminder_contract(self):
     panel = self.panels["nrdr_driver_monitoring"]
