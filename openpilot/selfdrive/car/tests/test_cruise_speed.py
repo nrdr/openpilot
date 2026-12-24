@@ -68,6 +68,7 @@ class TestVCruiseHelper(OpenpilotTestCase):
     self.v_cruise_helper.initialize_v_cruise(car.CarState(vEgo=v_ego), initial_speed)
 
   def test_initial_speed_is_a_floor_only_on_engagement(self):
+    self.v_cruise_helper.update_v_cruise(car.CarState(), enabled=False, is_metric=True)
     self.enable(10., 80)
     assert self.v_cruise_helper.v_cruise_kph == self.v_cruise_helper.v_cruise_cluster_kph == 80
     self.enable(25., 80)
@@ -141,7 +142,7 @@ class TestVCruiseHelper(OpenpilotTestCase):
       # first decrement speed, then perform gas pressed logic
       expected_v_cruise_kph = self.v_cruise_helper.v_cruise_kph - IMPERIAL_INCREMENT
       expected_v_cruise_kph = max(expected_v_cruise_kph, v_ego * CV.MS_TO_KPH)  # clip to min of vEgo
-      expected_v_cruise_kph = float(np.clip(round(expected_v_cruise_kph, 1), V_CRUISE_MIN, V_CRUISE_MAX))
+      expected_v_cruise_kph = int(np.clip(expected_v_cruise_kph, V_CRUISE_MIN, V_CRUISE_MAX) * CV.KPH_TO_MPH) * IMPERIAL_INCREMENT
 
       CS = car.CarState(vEgo=float(v_ego), gasPressed=True, cruiseState={"available": True})
       CS.buttonEvents = [ButtonEvent(type=ButtonType.decelCruise, pressed=False)]

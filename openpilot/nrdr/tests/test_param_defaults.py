@@ -209,7 +209,7 @@ class TestParamDefaults(unittest.TestCase):
       self.assertEqual(params.values[key], value)
 
     expected_keys = (
-      ["NrdrSteerRatioManualCenter", "NrdrSteerRatioManualFinal", "NrdrSteerRatioMode"]
+      ["NrdrSteerRatioManualCenter", "NrdrSteerRatioManualFinal", "NrdrSteerRatioMode", "NrdrSpeedLimitPercentOffset"]
       + [key for key in EXPECTED_BOOL_DEFAULTS if key != "QuietMode"]
       + [key for key in EXPECTED_VALUE_DEFAULTS if key != "LaneTurnValue"]
       + ["NrdrAutoSelectModel"]
@@ -219,12 +219,22 @@ class TestParamDefaults(unittest.TestCase):
     self.assertTrue(all(call[4] == {"block": True} for call in params.calls[:3]))
     self.assertTrue(all(call[4] == {"block": True} for call in params.calls[:-len(forced)]),
                     "defaults must be durable before the generic registry fallback")
-    bool_start = 3
+    bool_start = 4
     bool_end = bool_start + len(EXPECTED_BOOL_DEFAULTS) - 1
     self.assertTrue(all(call[0] == "put_bool" for call in params.calls[bool_start:bool_end]))
     value_start = bool_end
     value_end = value_start + sum(key not in existing for key in EXPECTED_VALUE_DEFAULTS)
     self.assertTrue(all(call[0] == "put" for call in params.calls[value_start:value_end]))
+
+  def test_only_active_legacy_percent_is_copied_once(self):
+    for mode in (0, 1, 2):
+      params = FakeParams({"NrdrSettingsDefaultsVersion": 1, "SpeedLimitOffsetType": mode, "SpeedLimitValueOffset": 15})
+      _apply(self.defaults, params)
+      self.assertEqual(params.get("NrdrSpeedLimitPercentOffset"), 15 if mode == 2 else 0)
+      params.values.update(SpeedLimitOffsetType=2, NrdrSpeedLimitPercentOffset=-7)
+      _apply(self.defaults, params)
+      self.assertEqual(params.get("NrdrSpeedLimitPercentOffset"), -7)
+      self.assertEqual(params.get("SpeedLimitValueOffset"), 15)
 
   def test_legacy_true_migrates_to_comma_and_current_car_endpoints(self):
     params = FakeParams({

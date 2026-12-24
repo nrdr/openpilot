@@ -13,7 +13,8 @@ import numpy as np
 import pytest
 
 from openpilot.common.constants import CV
-from openpilot.nrdr.tests.test_mvl_host_parity import DONOR, LEGACY, definitions, git_source, source
+from openpilot.nrdr.features.driver_policy.speed_limit import compare_cluster_target, quantize_set_speed, whole_speed
+from openpilot.nrdr.tests.test_mvl_host_parity import DONOR, definitions, git_source, source
 
 CORE = "openpilot/selfdrive/car/cruise.py"
 EXT = "openpilot/sunnypilot/selfdrive/car/cruise_ext.py"
@@ -89,7 +90,7 @@ def namespace(values=None):
     "structs": NS(CarParams=object, CarParamsSP=object),
     "custom": NS(LongitudinalPlanSP=NS(SpeedLimit=NS(AssistState=SLA)), OnroadEventSP=NS(EventName=NS(experimentalModeSwitched=1))),
     "get_minimum_set_speed": lambda metric: 30 if metric else 20, "SLA_ACTIVE_STATES": (2, 3),
-    "compare_cluster_target": lambda *_: (False, False), "quantize_set_speed": lambda speed, *_: round(speed, 1),
+    "compare_cluster_target": compare_cluster_target, "quantize_set_speed": quantize_set_speed, "whole_speed": whole_speed,
     "consume_button_press": lambda _: True,
   }
   load_policy(env)
@@ -100,6 +101,8 @@ def namespace(values=None):
 
 def module(revision=None, values=None, *, forbid_nrdr=False):
   env, params = namespace(values)
+  if revision == DONOR:
+    env["compare_cluster_target"] = lambda *_: (False, False)  # donor fixture has no confirmation buttons in this trace
   text = source if revision is None else lambda path: git_source(path, revision)
   ext = definitions(text(EXT), env)
   env["VCruiseHelperSP"] = ext["VCruiseHelperSP"]
@@ -151,8 +154,16 @@ def test_entire_button_update_matches_donor_with_saved_preferences_and_sla(pcm_s
     assert actual.custom_acc_enabled and actual.short_increment == 5 and actual.long_increment == 1
     assert actual.has_speed_limit and actual.sla_state == assist
     assert actual.speed_limit_final_last_kph == pytest.approx(target)
-    for key in ("v_cruise_kph", "v_cruise_cluster_kph", "v_cruise_kph_last", "v_cruise_min", "enabled_prev"):
+    for key in ("v_cruise_min", "enabled_prev"):
       assert getattr(actual, key) == getattr(expected, key), (frame, key)
+    factory_speed = pcm and (pcm_speed or expected.v_cruise_kph != expected.v_cruise_cluster_kph)
+    if metric or factory_speed or not cs.cruiseState.available:
+      assert actual.v_cruise_kph == expected.v_cruise_kph
+      assert actual.v_cruise_cluster_kph == expected.v_cruise_cluster_kph
+    elif actual.v_cruise_initialized:
+      mph = actual.v_cruise_kph * CV.KPH_TO_MPH
+      assert mph == pytest.approx(round(mph))
+      assert actual.v_cruise_cluster_kph == actual.v_cruise_kph <= 145
     assert actual.button_timers == expected.button_timers
     assert actual.button_change_states == expected.button_change_states
   assert params.calls == [("get", key) for key in DEFAULTS] * 421
@@ -167,7 +178,7 @@ def test_button_targets_never_exceed_donor_maximum(metric):
   for frame in range(600):
     helper.update_v_cruise(state(button=Button.accelCruise if frame == 0 else None, pressed=True), True, metric)
     assert helper.v_cruise_kph <= 145
-  assert helper.v_cruise_kph == 145
+  assert helper.v_cruise_kph == (145 if metric else 90 * CV.MPH_TO_KPH)
   assert current["V_CRUISE_MAX"] == 169
 
 
@@ -184,22 +195,25 @@ def test_standstill_set_then_decrement_uses_exact_donor_sp_minimum(pcm_speed, me
     cs = state(0., button=Button.decelCruise if frame == 3 else None, pressed=True, standstill=True)
     for helper in (actual, expected):
       helper.update_v_cruise(cs, True, metric)
-    assert actual.v_cruise_kph == expected.v_cruise_kph
+    if metric:
+      assert actual.v_cruise_kph == expected.v_cruise_kph
+    else:
+      assert actual.v_cruise_kph == round(actual.v_cruise_kph * CV.KPH_TO_MPH) * CV.MPH_TO_KPH
     assert actual.button_timers == expected.button_timers
-  assert actual.v_cruise_kph == (8 if pcm_speed else 30 if metric else 20)
+  assert actual.v_cruise_kph == (expected.v_cruise_kph if metric else (5 if pcm_speed else 13) * CV.MPH_TO_KPH)
 
 
 @pytest.mark.parametrize("speed", [40., 40.4, 72., 100.7, 145., 160.])
 @pytest.mark.parametrize("experimental", [False, True])
-def test_initialization_at_or_above_40_matches_donor_default(speed, experimental):
+def test_initialization_at_or_above_40_floors_instead_of_rounding_up(speed, experimental):
   current, _ = module(forbid_nrdr=True)
   donor, _ = module(DONOR)
   helpers = [m["VCruiseHelper"](cp(), NS(pcmCruiseSpeed=True)) for m in (current, donor)]
   cs = state(speed / 3.6, button=Button.decelCruise)
   helpers[0].initialize_v_cruise(cs, experimental)
   helpers[1].initialize_v_cruise(cs, 40)
-  assert helpers[0].v_cruise_kph == helpers[1].v_cruise_kph
-  assert helpers[0].v_cruise_cluster_kph == helpers[1].v_cruise_cluster_kph
+  assert helpers[0].v_cruise_kph == helpers[0].v_cruise_cluster_kph == min(math.floor(speed), 145)
+  assert helpers[1].v_cruise_kph - helpers[0].v_cruise_kph in (0, 1)
 
 
 @pytest.mark.parametrize("speed", [0., 1., 8., 15., 25., 39.])
@@ -214,7 +228,7 @@ def test_low_speed_set_keeps_donor_minimum_for_legacy_boolean_or_lower_target(sp
 
 @pytest.mark.parametrize("speed", [0., 15., 39., 72.4, 100.7, 160.])
 @pytest.mark.parametrize("initial_speed", [0, 30, 80, 140, 165])
-def test_explicit_initial_speed_matches_pinned_mvl(speed, initial_speed):
+def test_explicit_initial_speed_keeps_mvl_bounds(speed, initial_speed):
   cs = state(speed / 3.6, button=Button.decelCruise)
   current, params = module(values=POLLUTED, forbid_nrdr=True)
   donor, _ = module(DONOR)
@@ -222,7 +236,8 @@ def test_explicit_initial_speed_matches_pinned_mvl(speed, initial_speed):
   params.calls.clear()
   actual.initialize_v_cruise(cs, initial_speed)
   expected.initialize_v_cruise(cs, initial_speed)
-  assert actual.v_cruise_kph == actual.v_cruise_cluster_kph == expected.v_cruise_kph
+  assert actual.v_cruise_kph == actual.v_cruise_cluster_kph == min(145, max(40, math.floor(speed), initial_speed))
+  assert expected.v_cruise_kph - actual.v_cruise_kph in (0, 1)
   assert 40 <= actual.v_cruise_kph <= 145
   assert not params.calls
 
@@ -255,31 +270,33 @@ def test_native_pcm_ownership_and_sentinels_match_donor(speed):
 
 
 @pytest.mark.parametrize("metric", [False, True])
-@pytest.mark.parametrize("speed,initial_speed,target", [(0., True, 0.), (23.4, 0, 23.4), (25., 80, 80.), (83.7, 80, 83.7), (25., 200, 169.)])
-def test_non_mvl_set_keeps_honda_cluster_rounding(metric, speed, initial_speed, target):
+@pytest.mark.parametrize("speed,initial_speed,kph,mph", [(0., True, 0, 0), (23.4, 0, 23, 14), (25., 80, 80, 50),
+                                                        (83.7, 80, 83, 52), (25., 200, 169, 105)])
+def test_non_mvl_set_uses_whole_display_units(metric, speed, initial_speed, kph, mph):
   current, params = module(values=POLLUTED)
   helper = current["VCruiseHelper"](cp(mvl=False), NS(pcmCruiseSpeed=True))
   cs = state(speed / 3.6, button=Button.decelCruise)
   helper.update_v_cruise(cs, False, metric)
   params.calls.clear()
   helper.initialize_v_cruise(cs, initial_speed)
-  assert helper.v_cruise_kph == helper.v_cruise_cluster_kph == helper.nrdr.initial_speed(target)
+  expected = kph if metric else mph * CV.MPH_TO_KPH
+  assert helper.v_cruise_kph == helper.v_cruise_cluster_kph == expected
   assert not params.calls
 
 
 @pytest.mark.parametrize("brand,openlong,mvl", [("toyota", True, True), ("honda", True, False), ("honda", False, True)])
 @pytest.mark.parametrize("metric", [False, True])
-def test_non_mvl_matches_pre_change_helper(brand, openlong, mvl, metric):
-  modules = [module(values=POLLUTED)[0], module(LEGACY, values=POLLUTED)[0]]
-  helpers = [m["VCruiseHelper"](cp(brand=brand, openlong=openlong, mvl=mvl), NS(pcmCruiseSpeed=True)) for m in modules]
-  for helper in helpers:
-    helper.initialize_v_cruise(state(7.3, button=Button.decelCruise), True)
+def test_non_mvl_long_press_snaps_in_display_units(brand, openlong, mvl, metric):
+  current, _ = module(values=POLLUTED)
+  helper = current["VCruiseHelper"](cp(brand=brand, openlong=openlong, mvl=mvl), NS(pcmCruiseSpeed=True))
+  helper.update_v_cruise(state(), False, metric)
+  helper.initialize_v_cruise(state(7.3, button=Button.decelCruise), True)
+  start = 26 if metric else 16
   for frame in range(130):
-    cs = state(button=Button.accelCruise if frame in (0, 100) else None, pressed=frame == 0)
-    for helper in helpers:
-      helper.update_v_cruise(cs, True, metric)
-    assert helpers[0].v_cruise_kph == helpers[1].v_cruise_kph
-    assert helpers[0].v_cruise_cluster_kph == helpers[1].v_cruise_cluster_kph
+    cs = state(button=Button.accelCruise if frame in (0, 101) else None, pressed=frame == 0)
+    helper.update_v_cruise(cs, True, metric)
+    expected = start if frame < 50 else (start // 10 + frame // 50) * 10
+    assert helper.v_cruise_kph == helper.v_cruise_cluster_kph == expected * (1. if metric else CV.MPH_TO_KPH)
 
 
 def test_card_passes_configured_initial_speed_with_zero_host_default():

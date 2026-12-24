@@ -38,6 +38,8 @@ def rpc():
 
 
 def choice(key):
+  if key in ("SpeedLimitValueOffset", "NrdrSpeedLimitPercentOffset"):
+    return 15
   if key == "NrdrHondaPcmMode":
     return 2
   if key == "NrdrPcmSpeedDeadzone":
@@ -121,7 +123,7 @@ def test_drive_mode_choices_never_save_onroad_or_with_unknown_road_state(rpc, ke
   assert not params.writes
 
 
-@pytest.mark.parametrize("key", ["StaticFeedforwardLong", "LongPidTuneScaleStandard", "SpeedLimitValueOffset"])
+@pytest.mark.parametrize("key", ["StaticFeedforwardLong", "LongPidTuneScaleStandard", "SpeedLimitValueOffset", "NrdrSpeedLimitPercentOffset"])
 def test_existing_unlocked_onroad_tuning_behavior_is_preserved(rpc, key):
   save, params, _ = rpc
   params.values["IsOffroad"] = False
@@ -134,6 +136,7 @@ def test_existing_unlocked_onroad_tuning_behavior_is_preserved(rpc, key):
   ("NrdrHondaPcmFixedCruise", "invalid"), ("NrdrHondaLegacyPcm", "invalid"), ("HondaLiveLearningGas", "invalid"),
   ("NrdrHondaPcmMode", 3), ("NrdrHondaWindBrake", "invalid"), ("NrdrPcmSpeedDeadzone", 3),
   ("StaticFeedforwardLong", "invalid"), ("SpeedLimitPolicy", "1.5"), ("LongPidTuneScaleStandard", "invalid"),
+  ("SpeedLimitOffsetType", 3), ("NrdrSpeedLimitPercentOffset", "15.5"), ("NrdrSpeedLimitPercentOffset", 31), ("SpeedLimitValueOffset", -31),
   ("HondaStopAccel", "invalid"), ("NrdrStandstillGapExtra", "nan"), ("NrdrCruiseMismatchCorrection", "inf"),
 ])
 @pytest.mark.parametrize("reverse,compressed", list(itertools.product((False, True), repeat=2)))

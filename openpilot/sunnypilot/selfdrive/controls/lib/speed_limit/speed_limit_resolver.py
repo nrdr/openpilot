@@ -4,6 +4,7 @@ Copyright (c) 2021-, Haibin Wen, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
+import math
 import time
 
 import openpilot.cereal.messaging as messaging
@@ -15,7 +16,7 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD, get_sanitize_int_param
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE, LIMIT_ADAPT_ACC
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Policy, OffsetType
-from openpilot.nrdr.features.driver_policy.speed_limit import apply_map_limit
+from openpilot.nrdr.features.driver_policy.speed_limit import apply_map_limit, whole_speed
 
 SpeedLimitSource = custom.LongitudinalPlanSP.SpeedLimit.Source
 
@@ -68,7 +69,7 @@ class SpeedLimitResolver:
       OffsetType.max().value,
       self.params
     )
-    self.offset_value = self.params.get("SpeedLimitValueOffset", return_default=True)
+    self.offset_value = self._read_offset_value()
 
     self.speed_limit = 0.
     self.speed_limit_last = 0.
@@ -77,15 +78,21 @@ class SpeedLimitResolver:
     self.speed_limit_offset = 0.
 
   def update_speed_limit_states(self) -> None:
-    self.speed_limit_final = self.speed_limit + self.speed_limit_offset
+    if not self.speed_limit_valid:
+      self.speed_limit_final = self.speed_limit_offset = 0.
+      return
 
-    if self.speed_limit > 0.:
-      self.speed_limit_last = self.speed_limit
-      self.speed_limit_final_last = self.speed_limit_final
+    # Keep the posted limit intact. Apply the full offset before rounding once.
+    unit = CV.KPH_TO_MS if self.is_metric else CV.MPH_TO_MS
+    target = max(0, whole_speed((self.speed_limit + self._get_speed_limit_offset()) / unit))
+    self.speed_limit_final = target * unit
+    self.speed_limit_offset = self.speed_limit_final - self.speed_limit
+    self.speed_limit_last = self.speed_limit
+    self.speed_limit_final_last = self.speed_limit_final
 
   @property
   def speed_limit_valid(self) -> bool:
-    return self.speed_limit > 0.
+    return math.isfinite(self.speed_limit) and self.speed_limit > 0.
 
   @property
   def speed_limit_last_valid(self) -> bool:
@@ -94,9 +101,17 @@ class SpeedLimitResolver:
   def update_params(self):
     if self.frame % int(PARAMS_UPDATE_PERIOD / DT_MDL) == 0:
       self.policy = self.params.get("SpeedLimitPolicy", return_default=True)
-      self.is_metric = self.params.get_bool("IsMetric")
-      self.offset_type = self.params.get("SpeedLimitOffsetType", return_default=True)
-      self.offset_value = self.params.get("SpeedLimitValueOffset", return_default=True)
+      is_metric = self.params.get_bool("IsMetric")
+      if self.is_metric != is_metric:
+        self.is_metric = is_metric
+        unit = CV.KPH_TO_MS if is_metric else CV.MPH_TO_MS
+        self.speed_limit_final_last = whole_speed(self.speed_limit_final_last / unit) * unit
+      self.offset_type = get_sanitize_int_param("SpeedLimitOffsetType", OffsetType.min().value, OffsetType.max().value, self.params)
+      self.offset_value = self._read_offset_value()
+
+  def _read_offset_value(self) -> int:
+    key = "NrdrSpeedLimitPercentOffset" if self.offset_type == OffsetType.percentage else "SpeedLimitValueOffset"
+    return max(-30, min(30, self.params.get(key, return_default=True)))
 
   def _get_speed_limit_offset(self) -> float:
     if self.offset_type == OffsetType.off:
@@ -187,8 +202,6 @@ class SpeedLimitResolver:
     self.update_params()
 
     self.speed_limit, self.distance, self.source = self._resolve_limit_sources(sm)
-    self.speed_limit_offset = self._get_speed_limit_offset()
-
     self.update_speed_limit_states()
 
     self.frame += 1

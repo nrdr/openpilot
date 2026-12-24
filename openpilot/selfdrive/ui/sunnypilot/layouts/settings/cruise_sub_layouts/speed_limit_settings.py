@@ -86,6 +86,14 @@ class SpeedLimitSettingsLayout(Widget):
       description=self._get_offset_description,
       label_callback=self._get_offset_label,
     )
+    self._speed_limit_percent_offset = option_item_sp(
+      title="",
+      param="NrdrSpeedLimitPercentOffset",
+      min_value=-30,
+      max_value=30,
+      description=self._get_offset_description,
+      label_callback=lambda value: f"{value}%",
+    )
 
     items = [
       self._speed_limit_mode,
@@ -93,7 +101,8 @@ class SpeedLimitSettingsLayout(Widget):
       self._source_button,
       LineSeparatorSP(40),
       self._speed_limit_offset_type,
-      self._speed_limit_value_offset
+      self._speed_limit_value_offset,
+      self._speed_limit_percent_offset,
     ]
     return items
 
@@ -112,14 +121,8 @@ class SpeedLimitSettingsLayout(Widget):
 
   @staticmethod
   def _get_offset_label(value):
-    offset_type = int(ui_state.params.get("SpeedLimitOffsetType", return_default=True))
     unit = tr("km/h") if ui_state.is_metric else tr("mph")
-
-    if offset_type == int(SpeedLimitOffsetType.percentage):
-      return f"{value}%"
-    elif offset_type == int(SpeedLimitOffsetType.fixed):
-      return f"{value} {unit}"
-    return str(value)
+    return f"{value} {unit}"
 
   def _update_state(self):
     super()._update_state()
@@ -155,7 +158,8 @@ class SpeedLimitSettingsLayout(Widget):
     apply_speed_limit_preferences(self._speed_limit_mode, ui_state, speed_limit_mode_param, sla_available)
 
     offset_type = ui_state.params.get("SpeedLimitOffsetType", return_default=True)
-    self._speed_limit_value_offset.set_visible(offset_type != int(SpeedLimitOffsetType.off))
+    self._speed_limit_value_offset.set_visible(offset_type == SpeedLimitOffsetType.fixed)
+    self._speed_limit_percent_offset.set_visible(offset_type == SpeedLimitOffsetType.percentage)
 
   def _render(self, rect):
     if self._current_panel == PanelType.POLICY:

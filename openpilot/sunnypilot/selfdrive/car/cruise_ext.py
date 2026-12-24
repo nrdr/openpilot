@@ -120,8 +120,6 @@ class VCruiseHelperSP:
     return enabled
 
   def update_speed_limit_assist(self, is_metric, LP_SP: custom.LongitudinalPlanSP) -> None:
-    self.is_metric = is_metric
-
     resolver = LP_SP.speedLimit.resolver
     self.has_speed_limit = resolver.speedLimitValid or resolver.speedLimitLastValid
     self.speed_limit_final_last = LP_SP.speedLimit.resolver.speedLimitFinalLast
@@ -151,9 +149,8 @@ class VCruiseHelperSP:
   def update_speed_limit_assist_v_cruise_non_pcm(self) -> None:
     if self.sla_state in SLA_ACTIVE_STATES and (self.prev_sla_state not in SLA_ACTIVE_STATES or
                                                 self.update_speed_limit_final_last_changed):
-      target_kph = quantize_set_speed(self.speed_limit_final_last_kph, self.is_metric, self.CP)
-      maximum = self.v_cruise_max if self.mvl_enabled else V_CRUISE_MAX
-      self.v_cruise_kph = np.clip(target_kph, self.v_cruise_min, maximum)
+      self.v_cruise_kph = quantize_set_speed(self.speed_limit_final_last_kph, self.is_metric, self.CP,
+                                            self.v_cruise_min, self.v_cruise_max)
 
     self.prev_sla_state = self.sla_state
     self.prev_speed_limit_final_last_kph = self.speed_limit_final_last_kph

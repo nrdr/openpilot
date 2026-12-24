@@ -179,6 +179,13 @@ def apply_defaults(params: Params) -> None:
   _migrate_steer_ratio_settings(params)
   _migrate_angle_controller(params)
 
+  # Older versions used the same key for mph/km/h and percent. Only migrate
+  # an active percentage; a later mode switch must not reinterpret a fixed offset.
+  if params.get("NrdrSpeedLimitPercentOffset") is None:
+    old = params.get("SpeedLimitValueOffset") if params.get("SpeedLimitOffsetType") == 2 else None
+    percent = old if type(old) is int and -30 <= old <= 30 else 0
+    _write(params, "NrdrSpeedLimitPercentOffset", percent, params.put, block=True)
+
   for key, value in BOOL_DEFAULTS.items():
     # Persist QuietMode before manager's generic defaults can seed it as false.
     _write(params, key, value, params.put_bool, block=True)

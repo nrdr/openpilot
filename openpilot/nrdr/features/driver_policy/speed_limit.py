@@ -1,3 +1,4 @@
+import math
 import time
 
 from openpilot.common.constants import CV
@@ -21,22 +22,26 @@ def honda_mph_to_kph(mph: float) -> float:
   return (mph - HONDA_MPH_OFFSET) / HONDA_MPH_PER_KPH
 
 
+def whole_speed(value: float) -> int:
+  # A whole mph or km/h can come back a few millionths low through Float32 m/s.
+  return math.floor(value + 1e-5)
+
+
 def compare_cluster_target(v_cruise_cluster: float, target_set_speed: float,
                            is_metric: bool, CP: car.CarParams) -> tuple[bool, bool]:
-  if not is_metric and is_honda(CP):
-    current = honda_kph_to_mph(v_cruise_cluster * CV.MS_TO_KPH)
-    target = honda_kph_to_mph(target_set_speed * CV.MS_TO_KPH)
-  else:
-    speed_conv = CV.MS_TO_KPH if is_metric else CV.MS_TO_MPH
-    current = round(v_cruise_cluster * speed_conv)
-    target = round(target_set_speed * speed_conv)
+  speed_conv = CV.MS_TO_KPH if is_metric else CV.MS_TO_MPH
+  current = round(v_cruise_cluster * speed_conv)
+  target = whole_speed(target_set_speed * speed_conv)
   return current < target, current > target
 
 
-def quantize_set_speed(kph: float, is_metric: bool, CP: car.CarParams) -> float:
-  if is_metric or not is_honda(CP):
-    return round(kph, 1)
-  return round(honda_mph_to_kph(honda_kph_to_mph(kph)), 1)
+def quantize_set_speed(kph: float, is_metric: bool, CP: car.CarParams, minimum: float = 0., maximum: float | None = None) -> float:
+  """Floor in display units, keeping both bounds inside the allowed kph range."""
+  step = 1. if is_metric else CV.MPH_TO_KPH
+  units = max(math.ceil(minimum / step), whole_speed(kph / step))
+  if maximum is not None:
+    units = min(units, math.floor(maximum / step))
+  return units * step
 
 
 class SpeedLimitConfirmation:

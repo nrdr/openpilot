@@ -14,7 +14,7 @@ from opendbc.car.honda.values import CAR, HondaFlags
 from opendbc.car.structs import car
 from openpilot.cereal import custom
 from openpilot.common.constants import CV
-from openpilot.nrdr.features.driver_policy.speed_limit import compare_cluster_target, quantize_set_speed
+from openpilot.nrdr.features.driver_policy.speed_limit import compare_cluster_target, quantize_set_speed, whole_speed
 from openpilot.nrdr.features.longitudinal.policy import mvl_longitudinal_enabled
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -52,7 +52,7 @@ def helper(*, mvl=True, fixed=False, legacy=False, pcm=False, pcm_speed=False, s
     "np": np, "math": math, "CV": CV, "car": car, "custom": custom, "HondaFlags": HondaFlags,
     "Params": lambda: params,
     "mvl_longitudinal_enabled": mvl_longitudinal_enabled,
-    "compare_cluster_target": compare_cluster_target, "quantize_set_speed": quantize_set_speed,
+    "compare_cluster_target": compare_cluster_target, "quantize_set_speed": quantize_set_speed, "whole_speed": whole_speed,
     "SLA_ACTIVE_STATES": (SLA.active, SLA.adapting), "consume_button_press": lambda _: True,
   }
   minimum = definitions("openpilot/sunnypilot/selfdrive/car/intelligent_cruise_button_management/helpers.py", env)
@@ -104,14 +104,15 @@ def test_reversed_saved_increments_change_actual_button_target(mvl, button, dire
 
 
 @pytest.mark.parametrize("button,direction", [(BUTTON.accelCruise, 1), (BUTTON.decelCruise, -1)])
-@pytest.mark.parametrize("long,delta", [(False, 8.), (True, 1.6)])
+@pytest.mark.parametrize("long,delta", [(False, 5), (True, 1)])
 def test_mvl_reversed_imperial_increments_change_actual_button_target(button, direction, long, delta):
   cruise, _ = helper()
+  cruise.v_cruise_kph = 50 * CV.MPH_TO_KPH
   press(cruise, button, long=long, metric=False)
-  assert cruise.v_cruise_kph == cruise.v_cruise_cluster_kph == round(80. + direction * delta, 1)
+  assert cruise.v_cruise_kph == cruise.v_cruise_cluster_kph == (50 + direction * delta) * CV.MPH_TO_KPH
 
 
-@pytest.mark.parametrize("metric,base", [(True, 1.), (False, 1.6)])
+@pytest.mark.parametrize("metric,base", [(True, 1.), (False, CV.MPH_TO_KPH)])
 def test_mvl_reloads_saved_increments_and_disabled_choice_keeps_normal_defaults(metric, base):
   cruise, params = helper()
   for long, expected in ((False, (True, 5 * base)), (True, (False, base))):
@@ -126,7 +127,7 @@ def test_mvl_reloads_saved_increments_and_disabled_choice_keeps_normal_defaults(
   assert cruise.update_v_cruise_delta(True, base) == (True, 5 * base)
   assert params.reads == list(PREFERENCES) * 3
   press(cruise, BUTTON.accelCruise, metric=metric)
-  assert cruise.v_cruise_kph == round(80. + base, 1)
+  assert cruise.v_cruise_kph == (81 if metric else 50) * base
 
 
 @pytest.mark.parametrize("metric", [False, True])
@@ -176,14 +177,17 @@ def test_preactive_core_button_presses_remain_manual_with_distance_only_confirma
                                                                                   target, button, direction):
   cruise, _ = helper(mvl=mvl, fixed=fixed)
   baseline, _ = helper(mvl=mvl, fixed=fixed)
+  step = 1. if metric else CV.MPH_TO_KPH
+  start = 80 if metric else 50
+  for item in (cruise, baseline):
+    item.v_cruise_kph = item.v_cruise_cluster_kph = start * step
   cruise.update_speed_limit_assist(metric, plan(target, SLA.preActive))
   for item in (cruise, baseline):
     press(item, button, long=long, metric=metric)
   assert cruise.v_cruise_kph == cruise.v_cruise_cluster_kph == baseline.v_cruise_kph
   assert direction * (cruise.v_cruise_kph - 80.) > 0
   assert cruise.sla_state == SLA.preActive  # +/- is not an SLA confirmation.
-  if mvl or metric:
-    assert cruise.v_cruise_kph == round(80. + direction * increment * (1. if metric else 1.6), 1)
+  assert cruise.v_cruise_kph == (start + direction * increment) * step
 
 
 @pytest.mark.parametrize("guard", ["disabled", "enabled_since_press", "standstill_at_press", "standstill_at_release"])
@@ -228,7 +232,8 @@ def test_sla_keeps_mvl_minimum_and_fixed_pcm_ceiling(metric, pcm_speed, fixed, t
   minimum = 8 if pcm_speed else 30 if metric else 20
   maximum = 145
   assert cruise.v_cruise_min == minimum
-  assert cruise.v_cruise_kph == (minimum if target == 0 else maximum)
+  step = 1. if metric else CV.MPH_TO_KPH
+  assert cruise.v_cruise_kph == (math.ceil(minimum / step) if target == 0 else math.floor(maximum / step)) * step
 
 
 @pytest.mark.parametrize("mvl,legacy,stock", [(True, False, False), (False, True, False), (False, False, True)])
@@ -249,4 +254,31 @@ def test_factory_acc_icbm_minimum_is_unchanged(metric, minimum):
   cruise.update_speed_limit_assist(metric, plan(0.))
   cruise.update_v_cruise(state(), True, metric)
   assert not cruise.mvl_enabled and not hasattr(cruise, "fixed_cruise_enabled")
-  assert cruise.v_cruise_min == cruise.v_cruise_kph == minimum
+  assert cruise.v_cruise_min == minimum
+  assert cruise.v_cruise_kph == (minimum if metric else 13 * CV.MPH_TO_KPH)
+
+
+@pytest.mark.parametrize("mvl", [False, True])
+def test_imperial_set_resume_override_and_repeated_presses(mvl):
+  cruise, _ = helper(mvl=mvl, pcm_speed=True, values={"CustomAccIncrementsEnabled": False})
+  cruise.update_v_cruise(state(), False, False)
+  cs = state(BUTTON.decelCruise)
+  cs.vEgo = 75.9 * CV.MPH_TO_MS
+  cruise.initialize_v_cruise(cs, 0)
+  assert cruise.v_cruise_kph == 75 * CV.MPH_TO_KPH
+  for button, speeds in [(BUTTON.decelCruise, range(74, 24, -1)), (BUTTON.accelCruise, range(26, 76))]:
+    for mph in speeds:
+      press(cruise, button, metric=False)
+      assert cruise.v_cruise_kph == cruise.v_cruise_cluster_kph == mph * CV.MPH_TO_KPH
+  cs.gasPressed = True
+  cs.vEgo = 78.9 * CV.MPH_TO_MS
+  cruise.update_v_cruise(state(BUTTON.decelCruise, True), True, False)
+  cruise.update_v_cruise(cs, True, False)
+  assert cruise.v_cruise_kph == 78 * CV.MPH_TO_KPH
+  cruise.update_v_cruise(state(), False, False)
+  cruise.initialize_v_cruise(state(BUTTON.resumeCruise), 140)
+  assert cruise.v_cruise_kph == 78 * CV.MPH_TO_KPH
+  cruise.update_v_cruise(state(), True, True)
+  assert cruise.v_cruise_kph == cruise.v_cruise_cluster_kph == 125
+  cruise.update_v_cruise(state(), True, False)
+  assert cruise.v_cruise_kph == cruise.v_cruise_cluster_kph == 77 * CV.MPH_TO_KPH

@@ -49,6 +49,7 @@ class NrdrParamKey(StrEnum):
   LANE_CENTERING_STRENGTH = "LaneCenteringStrength"
   NRDR_PERSONALITY_ACCEL_PROFILES = "NrdrPersonalityAccelProfiles"
   NRDR_CRUISE_MISMATCH_CORRECTION = "NrdrCruiseMismatchCorrection"
+  NRDR_SPEED_LIMIT_PERCENT_OFFSET = "NrdrSpeedLimitPercentOffset"
   NRDR_STANDSTILL_GAP_EXTRA = "NrdrStandstillGapExtra"
   HONDA_CENTER_SCALE = "HondaCenterScale"
   HONDA_PID_FRICTION = "HondaPidFriction"
@@ -232,6 +233,7 @@ ADDED_KEYS: frozenset[NrdrParamKey] = frozenset((
   NrdrParamKey.LANE_CENTERING_STRENGTH,
   NrdrParamKey.NRDR_PERSONALITY_ACCEL_PROFILES,
   NrdrParamKey.NRDR_CRUISE_MISMATCH_CORRECTION,
+  NrdrParamKey.NRDR_SPEED_LIMIT_PERCENT_OFFSET,
   NrdrParamKey.NRDR_STANDSTILL_GAP_EXTRA,
   NrdrParamKey.HONDA_CENTER_SCALE,
   NrdrParamKey.HONDA_PID_FRICTION,

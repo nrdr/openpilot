@@ -9,6 +9,7 @@ from opendbc.car.structs import car
 from opendbc.car import structs, apply_hysteresis
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_CTRL
+from openpilot.nrdr.features.driver_policy.speed_limit import whole_speed
 from openpilot.sunnypilot.selfdrive.car.intelligent_cruise_button_management.helpers import get_minimum_set_speed
 from openpilot.sunnypilot.selfdrive.car.cruise_ext import CRUISE_BUTTON_TIMER, update_manual_button_timers
 
@@ -66,7 +67,7 @@ class IntelligentCruiseButtonManagement:
     self.v_target_ms_last = apply_hysteresis(LP_SP.vTarget, self.v_target_ms_last, HYST_GAP * ms_conv)
 
     self.v_cruise_min = get_minimum_set_speed(self.is_metric)
-    self.v_target = max(self.v_cruise_min, round(self.v_target_ms_last * speed_conv))
+    self.v_target = max(self.v_cruise_min, whole_speed(self.v_target_ms_last * speed_conv))
     self.v_cruise_cluster = round(CS.cruiseState.speedCluster * speed_conv)
 
   def update_state_machine(self) -> custom.IntelligentCruiseButtonManagement.SendButtonState:

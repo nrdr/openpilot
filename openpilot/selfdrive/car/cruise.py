@@ -1,9 +1,9 @@
 import math
-import numpy as np
 
 from opendbc.car.structs import car
 from openpilot.common.constants import CV
 from openpilot.nrdr.features.driver_policy.cruise import NrdrCruise
+from openpilot.nrdr.features.driver_policy.speed_limit import quantize_set_speed, whole_speed
 from openpilot.sunnypilot.selfdrive.car.cruise_ext import VCruiseHelperSP
 
 
@@ -16,7 +16,7 @@ V_CRUISE_UNSET = 255
 V_CRUISE_INITIAL = 0
 MVL_V_CRUISE_MAX = 145  # Pinned 376c44b; do not change non-MVL/global limits.
 MVL_V_CRUISE_INITIAL = 40
-IMPERIAL_INCREMENT = round(CV.MPH_TO_KPH, 1)  # round here to avoid rounding errors incrementing set speed
+IMPERIAL_INCREMENT = CV.MPH_TO_KPH
 
 ButtonEvent = car.CarState.ButtonEvent
 ButtonType = car.CarState.ButtonEvent.Type
@@ -48,8 +48,8 @@ class VCruiseHelper(VCruiseHelperSP):
     return self.v_cruise_kph != V_CRUISE_UNSET
 
   def update_v_cruise(self, CS, enabled, is_metric):
-    if self.nrdr is not None:
-      self.nrdr.begin_update(is_metric)
+    units_changed = self.is_metric != is_metric
+    self.is_metric = is_metric
     self.v_cruise_kph_last = self.v_cruise_kph
 
     self.get_minimum_set_speed(is_metric)
@@ -58,7 +58,9 @@ class VCruiseHelper(VCruiseHelperSP):
 
     if CS.cruiseState.available:
       if not self.CP.pcmCruise or (not self.CP_SP.pcmCruiseSpeed and _enabled):
-        # if stock cruise is completely disabled, then we can use our own set speed logic
+        # A change of units or a handoff from the PCM can leave a fractional target.
+        if (units_changed or self.CP.pcmCruise) and 0 < self.v_cruise_kph < V_CRUISE_UNSET:
+          self.v_cruise_kph = quantize_set_speed(self.v_cruise_kph, is_metric, self.CP, maximum=self.v_cruise_max)
         self._update_v_cruise_non_pcm(CS, _enabled, is_metric)
         self.update_speed_limit_assist_v_cruise_non_pcm()
         self.v_cruise_cluster_kph = self.v_cruise_kph
@@ -87,8 +89,6 @@ class VCruiseHelper(VCruiseHelperSP):
     long_press = False
     button_type = None
 
-    v_cruise_delta = 1. if is_metric else IMPERIAL_INCREMENT
-
     for b in CS.buttonEvents:
       if b.type.raw in self.button_timers and not b.pressed:
         if self.button_timers[b.type.raw] > CRUISE_LONG_PRESS:
@@ -114,29 +114,24 @@ class VCruiseHelper(VCruiseHelperSP):
     if not self.button_change_states[button_type]["enabled"]:
       return
 
-    if self.nrdr is not None:
-      if not self.nrdr.allow_speed_change():
-        return
-      honda_speed = self.nrdr.update_honda_imperial(self, CS, button_type, long_press, self.v_cruise_max)
-      if honda_speed is not None:
-        self.v_cruise_kph = honda_speed
-        self.v_cruise_cluster_kph = honda_speed
-        return
-    # MVL also uses nrdr's DISTANCE-only SLA confirmation; +/- stays manual.
-    elif not self.mvl_enabled and self.update_speed_limit_assist_pre_active_confirmed(button_type):
+    # DISTANCE confirms SLA; +/- stays manual unless consumed by the HUD submode.
+    if self.nrdr is not None and not self.nrdr.allow_speed_change():
       return
 
-    long_press, v_cruise_delta = VCruiseHelperSP.update_v_cruise_delta(self, long_press, v_cruise_delta)
-    if long_press and self.v_cruise_kph % v_cruise_delta != 0:  # partial interval
-      self.v_cruise_kph = CRUISE_NEAREST_FUNC[button_type](self.v_cruise_kph / v_cruise_delta) * v_cruise_delta
+    step = 1. if is_metric else IMPERIAL_INCREMENT
+    current = whole_speed(self.v_cruise_kph / step)
+    snap, increment = self.update_v_cruise_delta(long_press, 1.)
+    delta = int(increment)
+    if snap and current % delta:
+      current = CRUISE_NEAREST_FUNC[button_type](current / delta) * delta
     else:
-      self.v_cruise_kph += v_cruise_delta * CRUISE_INTERVAL_SIGN[button_type]
+      current += delta * CRUISE_INTERVAL_SIGN[button_type]
 
-    # If set is pressed while overriding, clip cruise speed to minimum of vEgo
+    target = current * step
     if CS.gasPressed and button_type in (ButtonType.decelCruise, ButtonType.setCruise):
-      self.v_cruise_kph = max(self.v_cruise_kph, CS.vEgo * CV.MS_TO_KPH)
+      target = max(target, CS.vEgo * CV.MS_TO_KPH)
 
-    self.v_cruise_kph = np.clip(round(self.v_cruise_kph, 1), self.v_cruise_min, self.v_cruise_max)
+    self.v_cruise_kph = quantize_set_speed(target, is_metric, self.CP, self.v_cruise_min, self.v_cruise_max)
 
   def update_button_timers(self, CS, enabled):
     # increment timer for buttons still pressed
@@ -155,14 +150,19 @@ class VCruiseHelper(VCruiseHelperSP):
     if self.CP.pcmCruise:
       return
 
-    if any(b.type in (ButtonType.accelCruise, ButtonType.resumeCruise) for b in CS.buttonEvents) and self.v_cruise_initialized:
-      self.v_cruise_kph = self.v_cruise_kph_last
+    resume = any(b.type in (ButtonType.accelCruise, ButtonType.resumeCruise) for b in CS.buttonEvents)
+    if resume and self.v_cruise_initialized and 0 <= self.v_cruise_kph_last < V_CRUISE_UNSET:
+      speed = self.v_cruise_kph_last
+      minimum = V_CRUISE_MIN
     else:
       # Zero leaves SET at current speed, subject to MVL's own floor. Legacy
       # callers passed an Experimental Mode boolean, never a speed in km/h.
       requested = initial_speed if type(initial_speed) is int else V_CRUISE_INITIAL
+      if not self.is_metric:
+        # The settings slider stores the user's whole mph preset as rounded integer kph.
+        requested = round(requested * CV.KPH_TO_MPH) * CV.MPH_TO_KPH
       minimum = MVL_V_CRUISE_INITIAL if self.mvl_enabled else V_CRUISE_INITIAL
-      speed = np.clip(max(CS.vEgo * CV.MS_TO_KPH, requested), minimum, self.v_cruise_max)
-      self.v_cruise_kph = self.nrdr.initial_speed(speed) if self.nrdr is not None else int(round(speed))
+      speed = max(CS.vEgo * CV.MS_TO_KPH, requested)
 
+    self.v_cruise_kph = quantize_set_speed(speed, self.is_metric, self.CP, minimum, self.v_cruise_max)
     self.v_cruise_cluster_kph = self.v_cruise_kph

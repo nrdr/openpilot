@@ -4039,10 +4039,26 @@
                   },
                   "visibility": [
                     {
-                      "type": "param_compare",
+                      "type": "param",
                       "key": "SpeedLimitOffsetType",
-                      "op": ">",
-                      "value": 0
+                      "equals": 1
+                    }
+                  ]
+                },
+                {
+                  "key": "NrdrSpeedLimitPercentOffset",
+                  "widget": "option",
+                  "title": "Speed Limit Percentage Offset",
+                  "description": "Applies this percentage to the posted limit, then rounds down to a whole mph or km/h.",
+                  "min": -30,
+                  "max": 30,
+                  "step": 1,
+                  "unit": "%",
+                  "visibility": [
+                    {
+                      "type": "param",
+                      "key": "SpeedLimitOffsetType",
+                      "equals": 2
                     }
                   ]
                 }

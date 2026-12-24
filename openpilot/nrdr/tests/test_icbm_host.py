@@ -15,6 +15,7 @@ from opendbc.car.honda.values import CAR, HondaFlags
 from opendbc.car.structs import car
 from opendbc.sunnypilot.car.interfaces import has_bsm
 from openpilot.nrdr.ui.icbm import icbm_available
+from openpilot.nrdr.features.driver_policy.speed_limit import whole_speed
 from openpilot.common.constants import CV
 
 
@@ -61,7 +62,7 @@ def car_params(*, bosch=False, op_long=False, available=True, pcm_speed=False, i
 def controller(*, bosch=False, **kwargs):
   env = {"State": State, "SendButtonState": SendButtonState, "ButtonType": ButtonType,
          "CV": CV, "DT_CTRL": .01, "apply_hysteresis": apply_hysteresis,
-         "icbm_available": icbm_available}
+         "icbm_available": icbm_available, "whole_speed": whole_speed}
   definitions(CRUISE, {"CRUISE_BUTTON_TIMER", "update_manual_button_timers"}, env)
   definitions("openpilot/sunnypilot/selfdrive/car/intelligent_cruise_button_management/helpers.py", {"get_minimum_set_speed"}, env)
   definitions(CONTROLLER, {"HYST_GAP", "INACTIVE_TIMER", "SEND_BUTTONS", "IntelligentCruiseButtonManagement"}, env)
@@ -78,6 +79,17 @@ def inputs():
 def run_ticks(icbm, cs, cc, plan, count, metric=True):
   for _ in range(count):
     icbm.run(cs, cc, plan, metric)
+
+
+@pytest.mark.parametrize("metric,unit", [(True, CV.KPH_TO_MS), (False, CV.MPH_TO_MS)])
+def test_button_target_floors_without_reinterpreting_stock_cluster(metric, unit):
+  icbm, _ = controller()
+  cs, cc, plan = inputs()
+  plan.vTarget = 75.9 * unit
+  cs.cruiseState.speedCluster = 74.9 * unit
+  run_ticks(icbm, cs, cc, plan, 41, metric)
+  assert icbm.v_target == icbm.v_cruise_cluster == 75
+  assert icbm.cruise_button == SendButtonState.none
 
 
 def assert_restart_delay(icbm, cs, cc, plan):

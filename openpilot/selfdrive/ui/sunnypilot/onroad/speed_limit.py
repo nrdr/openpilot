@@ -142,7 +142,7 @@ class SpeedLimitRenderer(Widget, SpeedLimitAlertRenderer):
 
       self.speed_limit = resolver.speedLimit * self.speed_conv
       self.speed_limit_last = resolver.speedLimitLast * self.speed_conv
-      self.speed_limit_offset = resolver.speedLimitOffset * self.speed_conv
+      self.speed_limit_offset = round(resolver.speedLimitFinal * self.speed_conv) - round(self.speed_limit) if resolver.speedLimitValid else 0
       self.speed_limit_valid = resolver.speedLimitValid
       self.speed_limit_last_valid = resolver.speedLimitLastValid
       self.speed_limit_final_last = resolver.speedLimitFinalLast * self.speed_conv

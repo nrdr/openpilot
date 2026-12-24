@@ -429,12 +429,17 @@ def test_speed_limit_ui_refresh_never_overwrites_saved_mode(saved, active, offro
   # Simulate a stale UI availability snapshot; the boot-latched CP remains authoritative.
   ui.has_longitudinal_control = ui.has_icbm = ui.is_sp_release = False
   env = {"Widget": Widget, "ui_state": ui, "tuning_write_allowed": tuning_write_allowed, "tr": lambda s: s,
-         "SpeedLimitMode": NS(off=0, information=1, warning=2, assist=3), "SpeedLimitOffsetType": NS(off=0)}
+         "SpeedLimitMode": NS(off=0, information=1, warning=2, assist=3), "SpeedLimitOffsetType": NS(off=0, fixed=1, percentage=2)}
   definitions("openpilot/nrdr/ui/settings_policy.py", {"apply_speed_limit_preferences"}, env)
   definitions("openpilot/selfdrive/ui/sunnypilot/layouts/settings/cruise_sub_layouts/speed_limit_settings.py",
               {"SpeedLimitSettingsLayout"}, env, {"_update_state"})
   layout = env["SpeedLimitSettingsLayout"]()
   layout._speed_limit_mode = NS(action_item=NS(set_enabled_buttons=lambda *_: None))
-  layout._speed_limit_value_offset = NS(set_visible=lambda *_: None)
-  layout._update_state()
+  for mode in (0, 1, 2):
+    ui.params["SpeedLimitOffsetType"] = mode
+    visible = []
+    layout._speed_limit_value_offset = NS(set_visible=visible.append)
+    layout._speed_limit_percent_offset = NS(set_visible=visible.append)
+    layout._update_state()
+    assert visible == [mode == 1, mode == 2]
   assert not ui.params.writes and ui.params["SpeedLimitMode"] == 3
