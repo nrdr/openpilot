@@ -252,7 +252,7 @@ def test_startup_flag_is_hardware_qualified_without_extra_safety_authority(pedal
   params.flags = HondaFlags.NIDEC if nidec else HondaFlags.BOSCH
   params.safetyConfigs = [NS(safetyParam=0)]
   sp = NS(enableGasInterceptor=pedal, flags=0, safetyParam=0)
-  config = NS(personal_pedal=selected, enforce_stock_longitudinal=stock, clarity_interceptor_brake_bench=False,
+  config = NS(personal_pedal=selected, enforce_stock_longitudinal=stock, clarity_interceptor_brake=False,
               meps_angle_mode=False)
   env["_initialize_honda"](params, sp, config)
   assert bool(params.flags & HondaFlags.PERSONAL_PEDAL) is (pedal and not stock and nidec and selected)

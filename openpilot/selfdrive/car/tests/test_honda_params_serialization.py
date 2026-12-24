@@ -20,7 +20,7 @@ from openpilot.selfdrive.car.helpers import convert_to_capnp
 @pytest.mark.parametrize("clarity_brake", [False, True])
 def test_honda_startup_parameters_serialize(car, hybrid, pedal_bytes, stock_long, live_gas, clarity_brake):
   config = make_test_car_config(honda_stock_longitudinal=stock_long)
-  config = replace(config, honda=replace(config.honda, clarity_interceptor_brake_bench=clarity_brake,
+  config = replace(config, honda=replace(config.honda, clarity_interceptor_brake=clarity_brake,
                                         mvl_longitudinal=live_gas))
   config.honda.provider.live_tuning = replace(config.honda.provider.live_tuning, live_learning_gas=live_gas)
   fingerprint = gen_empty_fingerprint()
@@ -51,7 +51,7 @@ def test_modified_clarity_interceptor_camera_flags_round_trip(alpha_long, releas
   firmware = [structs.CarParams.CarFw(ecu="eps", fwVersion=b"39990-TRW,A020")]
   config = make_test_car_config(honda_stock_longitudinal=False)
   config = replace(config, honda=replace(config.honda, mvl_longitudinal=True, nidec_pcm_mode=0,
-                                        nidec_wind_brake=True, clarity_interceptor_brake_bench=False))
+                                        nidec_wind_brake=True, clarity_interceptor_brake=False))
   cp = CarInterface.get_params(CAR.HONDA_CLARITY, fingerprint, firmware, alpha_long, release, False, config)
   cp_sp = CarInterface.get_params_sp(cp, CAR.HONDA_CLARITY, fingerprint, firmware, alpha_long, release, False)
   setup_interfaces(CarInterface, cp, cp_sp, config)
@@ -75,3 +75,24 @@ def test_pilot_a060_angle_safety_param_round_trip():
   assert cp_sp.safetyParam == 0xC02A  # Pilot profile 6 and the flags from the failing route
   with custom.CarParamsSP.from_bytes(convert_to_capnp(cp_sp).to_bytes()) as restored:
     assert restored.safetyParam == cp_sp.safetyParam
+
+
+@pytest.mark.parametrize("controller", [None, 0, 1, 3])
+def test_startup_config_turns_on_the_clarity_pedal_braking(controller, tmp_path):
+  # Through the real host config: nothing on the openpilot side may leave the calibration off.
+  from openpilot.sunnypilot.selfdrive.car.opendbc_config import build_sunnypilot_car_config
+
+  class Settings:
+    def get(self, key, *_, **__):
+      return {"NrdrLongitudinalController": controller, "HondaLiveLearningGas": controller == 1}.get(str(key))
+
+    def get_bool(self, key, *_, **__):
+      return bool(self.get(key))
+
+  config = build_sunnypilot_car_config(Settings(), start_worker=False, metadata_path=tmp_path / "meta.json")
+  fingerprint = gen_empty_fingerprint()
+  fingerprint[0].update({0x184: 8, 0x201: 6})
+  cp = CarInterface.get_params(CAR.HONDA_CLARITY, fingerprint, [], True, False, False, config)
+  cp_sp = CarInterface.get_params_sp(cp, CAR.HONDA_CLARITY, fingerprint, [], True, False, False)
+  setup_interfaces(CarInterface, cp, cp_sp, config)
+  assert CarInterface(cp, cp_sp, config).CC.keep_pcm_acc
