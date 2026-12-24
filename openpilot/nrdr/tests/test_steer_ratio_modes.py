@@ -280,8 +280,10 @@ class RollAwareVehicleModel(LinearVehicleModel):
 
 
 @pytest.mark.parametrize("mode", tuple(SteerRatioMode))
-def test_all_four_modes_round_trip_current_and_desired_geometry_with_offset_and_roll(mode):
-  CP = cp(firmware=b"39990-TRW-A020")
+def test_modes_round_trip_current_and_desired_geometry_with_offset_and_roll(mode):
+  CP = cp(firmware=b"39990+TRW+A020" if mode is SteerRatioMode.ATM else b"39990-TRW-A020")
+  if mode is SteerRatioMode.ATM:
+    CP.steerControlType = "angle"
   selection = resolve_steer_ratio_selection(CP, settings(mode=mode))
   assert selection.effective_mode is mode
   vm = RollAwareVehicleModel(18.2 if mode is SteerRatioMode.COMMA else CP.steerRatio)

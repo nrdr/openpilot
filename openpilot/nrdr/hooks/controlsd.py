@@ -7,6 +7,7 @@ from openpilot.nrdr.features.lateral.lane_change_tuning import LaneChangeEntry, 
 from openpilot.nrdr.features.lateral.steer_ratio_tuning import (
   SteerRatioModeLatch,
   resolve_steer_ratio_selection,
+  uses_atm_steer_ratio,
 )
 
 
@@ -75,6 +76,8 @@ def _valid_comma_ratio(controls, live_params) -> float | None:
 
 
 def _held_comma_ratio(controls, live_params) -> float:
+  if uses_atm_steer_ratio(controls.CP):
+    return controls.CP.steerRatio
   if not hasattr(controls, "nrdr_last_valid_comma_ratio"):
     controls.nrdr_last_valid_comma_ratio = max(float(controls.CP.steerRatio), 0.1)
   if (ratio := _valid_comma_ratio(controls, live_params)) is not None:
@@ -99,7 +102,7 @@ def vehicle_model_state(controls, live_params, CS, lat_active: bool) -> tuple[fl
     controls.update_lane_centering_params(snapshot)
   if hasattr(controls.LaC, "set_live_tuning_snapshot"):
     controls.LaC.set_live_tuning_snapshot(snapshot)
-  candidate = resolve_steer_ratio_selection(controls.CP, snapshot, _held_comma_ratio(controls, live_params),
+  candidate = resolve_steer_ratio_selection(controls.CP, snapshot,
                                            ptm_baseline=getattr(controls.LaC, "firmware_profile", None) is not None,
                                            ptm_testing=getattr(controls.LaC, "ptm_testing", False))
   selection = controls.steer_ratio_latch.update(candidate, lat_active)

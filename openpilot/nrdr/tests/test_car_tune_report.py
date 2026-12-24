@@ -121,6 +121,13 @@ class TestCarTuneReporter(unittest.TestCase):
 
     self.assertEqual(_longitudinal_pid_info(longitudinal), "P 0.4 | I 0.05 | F 0.00006")
 
+  def test_atm_report_shows_only_the_platform_ratio(self):
+    cp = SimpleNamespace(brand="honda", steerControlType="angle", steerRatio=17.47, carFingerprint="HONDA_PILOT")
+    selection = resolve_steer_ratio_selection(cp, {"NrdrSteerRatioMode": 1})
+    report = CarTuneReporter._steer_ratio_info(selection)
+    self.assertIn("ATM (Firmware) | fixed 17.47:1", report)
+    self.assertNotIn("PTM", report)
+
   def test_steer_ratio_report_names_selected_and_effective_manual_geometry(self):
     report = CarTuneReporter._steer_ratio_info(self._steer_ratio_selection(0))
 

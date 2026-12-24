@@ -131,6 +131,8 @@ class CarTuneReporter:
 
   @staticmethod
   def _steer_ratio_info(selection: SteerRatioSelection) -> str:
+    if selection.effective_mode is SteerRatioMode.ATM:
+      return f"{selection.effective_label} | fixed {selection.cp_ratio:.2f}:1 | linear angle, no learned ratio or rack map"
     prefix = f"selected {selection.requested_label} | effective {selection.effective_label}"
     if not selection.available:
       return f"{prefix} | {selection.unavailable_reason} | CP {selection.cp_ratio:g}"

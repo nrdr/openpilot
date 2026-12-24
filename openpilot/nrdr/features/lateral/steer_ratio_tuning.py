@@ -52,6 +52,13 @@ class SteerRatioMode(IntEnum):
   COMMA = 1
   NRDR_RAW = 2
   FIRMWARE = 3
+  ATM = 4  # Effective only; never a saved torque-mode preference.
+
+
+def uses_atm_steer_ratio(CP) -> bool:
+  # Honda's angle controller operates in the EPS's rack-linear units. An
+  # angle-capable image alone is not enough: it can also run in torque mode.
+  return getattr(CP, "brand", None) == "honda" and getattr(CP, "steerControlType", None) == "angle"
 
 
 @dataclass(frozen=True)
@@ -315,6 +322,7 @@ def steer_ratio_mode_label(mode: SteerRatioMode) -> str:
     SteerRatioMode.COMMA: "Comma’s Learner (Legacy)",
     SteerRatioMode.NRDR_RAW: "NRDR measured-angle curve",
     SteerRatioMode.FIRMWARE: "PTM (Auto)",
+    SteerRatioMode.ATM: "ATM (Firmware)",
   }[mode]
 
 
@@ -357,6 +365,14 @@ def resolve_steer_ratio_selection(CP, settings: Any, live_comma_ratio: float | N
   fingerprint = str(getattr(CP, "carFingerprint", ""))
   is_honda = str(getattr(CP, "brand", "")).lower() == "honda"
   cp_ratio = _safe_positive_ratio(getattr(CP, "steerRatio", MANUAL_CENTER_DEFAULT), MANUAL_CENTER_DEFAULT)
+  if uses_atm_steer_ratio(CP):
+    # apply_angle_mode already selected this platform's on-center ratio.
+    # Bypass all physical-wheel maps in both directions, including model blends.
+    return SteerRatioSelection(
+      requested_mode=SteerRatioMode.ATM, effective_mode=SteerRatioMode.ATM,
+      fingerprint=fingerprint, cp_ratio=cp_ratio, manual_center=cp_ratio, manual_final=cp_ratio,
+      manual_outer_angle_deg=GENERIC_MANUAL_OUTER_ANGLE_DEG,
+    )
   mode = _mode_value(_value(settings, "NrdrSteerRatioMode"))
   center, final = MANUAL_CENTER_DEFAULT, MANUAL_FINAL_DEFAULT
   metadata = get_steer_ratio_metadata(fingerprint) if is_honda else None
@@ -440,6 +456,8 @@ def stock_steer_ratio_selection(CP) -> SteerRatioSelection:
     "NrdrSteerRatioManualCenter": MANUAL_CENTER_DEFAULT,
     "NrdrSteerRatioManualFinal": MANUAL_FINAL_DEFAULT,
   })
+  if resolved.effective_mode is SteerRatioMode.ATM:
+    return resolved
   return SteerRatioSelection(
     requested_mode=SteerRatioMode.MANUAL,
     effective_mode=None,
@@ -473,4 +491,5 @@ __all__ = (
   "resolve_steer_ratio_selection",
   "stock_steer_ratio_selection",
   "steer_ratio_mode_label",
+  "uses_atm_steer_ratio",
 )

@@ -6,6 +6,7 @@ from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.nrdr.params.tuning_policy import ANGLE_TUNING_KEYS, tuning_write_allowed
 from openpilot.nrdr.ui.settings.lateral_experiments import LATERAL_EXPERIMENTS
 from openpilot.nrdr.features.lateral.controller_selection import angle_controller_available, firmware_controller_profile
+from openpilot.nrdr.features.lateral.steer_ratio_tuning import uses_atm_steer_ratio
 from openpilot.nrdr.features.lateral.capabilities import supports_interpolated_torque_pif
 from openpilot.nrdr.ui.native_param_controls import get_native_option_spec
 from openpilot.system.ui.lib.application import gui_app
@@ -53,7 +54,8 @@ class PidfGroundLayout(Widget):
         title=tr("Use Device Yaw Correction"), param="NrdrDeviceYawCorrection",
         description=tr("Adds a small steering correction based on the car's measured motion. Off uses PIF control alone."))),
       simple_button_item_sp(button_text=lambda: tr("Steer Ratio Tuning"), button_width=800, callback=steer_ratio_callback,
-                            enabled=lambda: tuning_write_allowed(ui_state.params, "NrdrSteerRatioMode", CP=ui_state.CP, CP_SP=ui_state.CP_SP)),
+                            enabled=lambda: uses_atm_steer_ratio(ui_state.CP) or tuning_write_allowed(
+                              ui_state.params, "NrdrSteerRatioMode", CP=ui_state.CP, CP_SP=ui_state.CP_SP)),
     ]
     for band, label in (("LowSpeed", "[0-25MPH]"), ("Standard", "[25-50MPH]"), ("Highway", "[50+MPH]")):
       items.append(LineSeparatorSP(40))

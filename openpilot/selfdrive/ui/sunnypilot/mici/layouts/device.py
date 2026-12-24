@@ -8,6 +8,7 @@ from openpilot.nrdr.ui.settings.device_power import attach_mici_automatic_shutdo
 from openpilot.nrdr.ui.settings.pcm_modes_mici import longitudinal_controls
 from openpilot.nrdr.ui.settings.jetlink_mici import JetlinkLayoutMici
 from openpilot.nrdr.params.tuning_policy import tuning_write_allowed
+from openpilot.nrdr.features.lateral.steer_ratio_tuning import uses_atm_steer_ratio
 from openpilot.nrdr.ui.settings.lateral_experiments import LATERAL_EXPERIMENTS, confirmed_honda_tuning
 from openpilot.selfdrive.ui.mici.layouts.settings.device.device_layout import DeviceLayoutMici
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigParamControl
@@ -27,11 +28,19 @@ class LateralTuningLayoutMici(NavScroller):
                           tuning_write_allowed(ui_state.params, key, is_offroad=ui_state.is_offroad()))
       self._toggles.append(control)
     self._scroller.add_widgets(self._toggles)
+    self._atm = BigButton(tr("ATM (Firmware)"), font_size=30)
+    self._atm.set_enabled(False)
+    self._atm.set_visible(lambda: uses_atm_steer_ratio(ui_state.CP))
+    self._scroller.add_widgets([self._atm])
 
   def _update_state(self):
     super()._update_state()
     for control in self._toggles:
       control.refresh()
+    if uses_atm_steer_ratio(ui_state.CP):
+      value = f"{tr('Steer Ratio')}: {ui_state.CP.steerRatio:.2f}:1"
+      if value != self._atm.get_value():
+        self._atm.set_value(value)
 
 
 class DeviceLayoutMiciSP(DeviceLayoutMici):

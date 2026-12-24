@@ -329,16 +329,17 @@ def generate_capabilities(params: Params | None = None) -> dict:
   caps["has_handcrafted_lateral_profile"] = handcrafted_lateral_profile_supported(
     CP, CP_SP, selected_fingerprint, selected_brand, selection_present=selection_present,
   )
-  is_honda = caps["brand"] == "honda"
-  caps["nrdr_manual_steer_ratio_available"] = is_honda and get_steer_ratio_metadata(fingerprint) is not None
-  raw_profile = RAW_STEER_RATIO_PROFILES.get(fingerprint) if is_honda else None
+  from openpilot.nrdr.params.tuning_policy import sunnylink_atm_ratio
+  torque_geometry = caps["brand"] == "honda" and not sunnylink_atm_ratio(caps)
+  caps["nrdr_manual_steer_ratio_available"] = torque_geometry and get_steer_ratio_metadata(fingerprint) is not None
+  raw_profile = RAW_STEER_RATIO_PROFILES.get(fingerprint) if torque_geometry else None
   caps["nrdr_raw_steer_ratio_available"] = raw_profile is not None and (
     not raw_profile.eps_firmware or (
       confirmed_identity is not None and confirmed_identity[0] == fingerprint
       and get_raw_steer_ratio_profile(CP) is raw_profile
     )
   )
-  caps["nrdr_firmware_steer_ratio_available"] = CP is not None and get_honda_vgr_profile(CP) is not None
+  caps["nrdr_firmware_steer_ratio_available"] = torque_geometry and CP is not None and get_honda_vgr_profile(CP) is not None
   caps["nrdr_interpolated_torque_pif_blend_available"] = (
     CP is not None and CP_SP is not None and supports_interpolated_torque_pif(CP, CP_SP)
   )

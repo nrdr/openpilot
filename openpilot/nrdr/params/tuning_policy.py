@@ -55,7 +55,7 @@ RETIRED_TUNING_KEYS = frozenset((
 
 ANGLE_TUNING_KEYS = frozenset(("HondaEpsAngleRateLimit",))
 ANGLE_LOCKED_KEYS = YAW_FIXED_KEYS | frozenset((
-  "NrdrOptimizedLaneChanges", "NrdrSteerRatioModelBlend",
+  "NrdrOptimizedLaneChanges", "NrdrSteerRatioMode", "NrdrSteerRatioModelBlend",
   "NrdrDriverOverrideThreshold", "NrdrOverrideThresholdCenterBoost", "HondaDriverAssistDuringOverride",
   "HondaOverrideFadeUpSecs", "HondaOverrideFadeDownSecs", "HondaOverrideTorqueScale",
   "NrdrLatRateDampingLowSpeed", "NrdrLatRateDampingStandard", "NrdrLatRateDampingHighway",
@@ -112,6 +112,12 @@ def mvl_tuning_locked(params, CP=None) -> bool:
     return True
 
 
+def sunnylink_atm_ratio(caps: dict) -> bool:
+  # Match the effective controller, including a confirmed angle CP when CP_SP is unavailable.
+  return caps.get("nrdr_angle_controller_available") is True or (
+    caps.get("nrdr_honda_tuning_available") is True and caps.get("steer_control_type") == "angle")
+
+
 def tuning_write_allowed(params, key: str | None, *, firmware_prediction_schedule: bool = False,
                          CP=None, CP_SP=None, is_offroad: bool | None = None, angle_required: bool = False) -> bool:
   if not key:
@@ -121,6 +127,10 @@ def tuning_write_allowed(params, key: str | None, *, firmware_prediction_schedul
   if key in RETIRED_TUNING_KEYS or key.startswith("NrdrNnlc"):
     return False
   if key in ANGLE_TUNING_KEYS or key in ANGLE_LOCKED_KEYS:
+    if key in ("NrdrSteerRatioMode", "NrdrSteerRatioModelBlend") and CP is not None:
+      from openpilot.nrdr.features.lateral.steer_ratio_tuning import uses_atm_steer_ratio
+      if uses_atm_steer_ratio(CP):
+        return False
     if CP is not None and CP_SP is not None:
       from openpilot.nrdr.features.lateral.controller_selection import angle_controller_available
       angle_required = angle_controller_available(CP, CP_SP)

@@ -198,7 +198,11 @@ def getParamsMetadata() -> str:
   runtime capabilities.
   """
   try:
+    from openpilot.nrdr.params.tuning_policy import sunnylink_atm_ratio
+    from openpilot.nrdr.features.lateral.steer_ratio_tuning import SteerRatioMode, steer_ratio_mode_label
     schema = generate_schema()
+    schema["capabilities"] = generate_capabilities()
+    atm = sunnylink_atm_ratio(schema["capabilities"])
     # Upstream clients expect a string. An empty key keeps navigation-only
     # menus unmatched by any setting on the web, without changing the source.
     for panel in schema["panels"]:
@@ -206,7 +210,13 @@ def getParamsMetadata() -> str:
         for menu in group.get("sub_panels", []):
           if menu["trigger_key"] is None:
             menu["trigger_key"] = ""
-    schema["capabilities"] = generate_capabilities()
+          if atm and menu["id"] == "nrdr_steer_ratio_tuning":
+            menu["items"] = [item for item in menu["items"] if item["key"] != "NrdrSteerRatioModelBlend"]
+            for item in menu["items"]:
+              if item["key"] == "NrdrSteerRatioMode":
+                item["description"] = "The EPS supplies a linear angle. The steering ratio is fixed for this vehicle."
+                item["options"] = [{"value": int(SteerRatioMode.ATM), "label": steer_ratio_mode_label(SteerRatioMode.ATM)}]
+                item["enablement"].append({"type": "not", "condition": {"type": "capability", "field": "steer_control_type", "equals": "angle"}})
     schema["capability_labels"] = CAPABILITY_LABELS
     schema["car_capability_fields"] = CAR_CAPABILITY_FIELDS
     schema["default_model"] = DEFAULT_MODEL
@@ -239,7 +249,11 @@ def getParams(params_keys: list[str], compression: bool = False) -> str | dict[s
     catalog_overrides = (sunnylink_model_catalog_overrides(params)
                          if {"ModelManager_ActiveJson", "ModelManager_ModelsCache"}.intersection(param_keys_validated) else {})
     from openpilot.nrdr.params.longitudinal_controller import CONTROLLER_KEY, saved_controller
-    controller_caps = _vehicle_tuning_capabilities() if {CONTROLLER_KEY, "NrdrLateralController"}.intersection(param_keys_validated) else {}
+    from openpilot.nrdr.params.tuning_policy import sunnylink_atm_ratio
+    from openpilot.nrdr.features.lateral.steer_ratio_tuning import SteerRatioMode
+    controller_keys = {CONTROLLER_KEY, "NrdrLateralController", "NrdrSteerRatioMode", "NrdrSteerRatioModelBlend"}
+    controller_caps = _vehicle_tuning_capabilities() if controller_keys.intersection(param_keys_validated) else {}
+    atm = sunnylink_atm_ratio(controller_caps)
     params_dict: dict[str, list[dict[str, str | bool | int]]] = {"params": []}
     for key in param_keys_validated:
       value = json.dumps(catalog_overrides[key]).encode("utf-8") if key in catalog_overrides else get_param_as_byte(key)
@@ -247,6 +261,10 @@ def getParams(params_keys: list[str], compression: bool = False) -> str | dict[s
         value = str(int(saved_controller(params, bosch_radar_available=controller_caps.get("nrdr_bosch_radar_controller_available") is True))).encode()
       if key == "NrdrLateralController" and controller_caps.get("nrdr_angle_controller_available") is True:
         value = b"3"
+      if atm and key == "NrdrSteerRatioMode":
+        value = str(int(SteerRatioMode.ATM)).encode()
+      if atm and key == "NrdrSteerRatioModelBlend":
+        value = b"0"
       if key == "TorqueControlTune" and value is None:
         value = b""  # Default (v1.0) is distinct from an explicit v0.0.
       if value is None:
@@ -312,7 +330,7 @@ def saveParams(params_to_update: dict[str, str], compression: bool = False) -> N
 
   from openpilot.nrdr.car.live_gas_reset import REQUEST, request_reset, stored_cp
   from openpilot.nrdr.params.tuning_policy import (
-    ANGLE_LOCKED_KEYS, ANGLE_TUNING_KEYS, CRUISE_PREFERENCE_KEYS, MVL_LOCK_KEYS, RETIRED_TUNING_KEYS, tuning_write_allowed,
+    ANGLE_LOCKED_KEYS, ANGLE_TUNING_KEYS, CRUISE_PREFERENCE_KEYS, MVL_LOCK_KEYS, RETIRED_TUNING_KEYS, sunnylink_atm_ratio, tuning_write_allowed,
   )
   from openpilot.nrdr.params.pcm_speed_deadzone import decode_speed_deadzone
   from openpilot.nrdr.params.longitudinal_controller import CONTROLLER_KEY
@@ -371,6 +389,8 @@ def saveParams(params_to_update: dict[str, str], compression: bool = False) -> N
   handcrafted_available = capabilities.get("has_handcrafted_lateral_profile") is True
   honda_tuning_available = capabilities.get("nrdr_honda_tuning_available") is True
   angle_required = capabilities.get("nrdr_angle_controller_available") is True
+  if sunnylink_atm_ratio(capabilities) and {"NrdrSteerRatioMode", "NrdrSteerRatioModelBlend"}.intersection(params_to_update):
+    raise ValueError("ATM (Firmware) uses the fixed steering ratio for this vehicle.")
   angle_keys = ANGLE_TUNING_KEYS.intersection(params_to_update)
   if "NrdrLateralController" in params_to_update and (angle_keys or ANGLE_LOCKED_KEYS.intersection(params_to_update)):
     raise ValueError("Save Controller Type before editing its tuning.")

@@ -155,12 +155,17 @@ class TestHandcraftedRequestRouting(unittest.TestCase):
       for suggested in (False, True):
         values = {"NrdrLateralController": 1, "NrdrSuggestedSettings": suggested}
         self.params.get.side_effect = lambda name, values=values, **_: values.get(name, "0")
-        for key, raw in (("NrdrSteerRatioMode", b"2"), ("LagdToggle", b"0"), ("LagdToggleDelay", b"0.3")):
+        for key, raw in (("NrdrSteerRatioMode", b"1"), ("LagdToggle", b"0"), ("LagdToggleDelay", b"0.3")):
           with self.subTest(scheduled=scheduled, suggested=suggested, key=key):
             self.generic_write.reset_mock()
+            self.params.put.reset_mock()
             value = self._encode(raw)
             self.save_params({key: value})
             if suggested or (scheduled and key in ("LagdToggle", "LagdToggleDelay")):
+              self.generic_write.assert_not_called()
+              self.assertFalse(any(c.args[0] == key for c in self.params.put.call_args_list))
+            elif key == "NrdrSteerRatioMode":
+              self.params.put.assert_any_call(key, 1, block=True)
               self.generic_write.assert_not_called()
             else:
               self.generic_write.assert_called_once_with(key, value, False)

@@ -42,6 +42,8 @@ def test_detected_config_selects_exact_rack_on_first_start(tmp_path, monkeypatch
   from openpilot.sunnypilot.selfdrive.car import opendbc_config as boundary
 
   params = FakeParams({} if saved is None else {"NrdrLateralController": saved})
+  params.put("NrdrSteerRatioMode", 1)
+  params.put_bool("NrdrSteerRatioModelBlend", True)
   builder = boundary.build_sunnypilot_car_config
   monkeypatch.setattr(boundary, "build_sunnypilot_car_config", lambda p: builder(p, start_worker=False, metadata_path=tmp_path / "meta"))
   # Keep the capability flags identical: punctuation alone or a stale flag must not cause a match.
@@ -54,6 +56,7 @@ def test_detected_config_selects_exact_rack_on_first_start(tmp_path, monkeypatch
     assert (cp.steerControlType == "angle") is expected
     assert not EpsCalStatus(sp).angle_ready  # Selection alone never authorizes output.
     assert params.get("NrdrLateralController") == saved
+    assert params.get("NrdrSteerRatioMode") == 1 and params.get("NrdrSteerRatioModelBlend") is True
     if expected:
       assert params.get("NrdrClarityAngleLookaheadMs") == 60
       assert params.get("LagdToggle") is False

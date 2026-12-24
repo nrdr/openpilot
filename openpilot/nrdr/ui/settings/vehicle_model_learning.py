@@ -2,6 +2,7 @@ from collections.abc import Callable
 import raylib_nb as rl
 
 from openpilot.cereal import log
+from openpilot.nrdr.features.lateral.steer_ratio_tuning import uses_atm_steer_ratio
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.widgets import Widget
@@ -28,7 +29,8 @@ class VehicleModelLearningLayout(Widget):
 
   def _initialize_items(self):
     self._lp_steer_ratio = ListItemSP(
-      title=lambda: f"{tr('Learned Steer Ratio')}: {self._lp_text['steerRatio']}",
+      title=lambda: (f"{tr('ATM (Firmware)')}: {ui_state.CP.steerRatio:.2f}:1" if uses_atm_steer_ratio(ui_state.CP) else
+                     f"{tr('Learned Steer Ratio')}: {self._lp_text['steerRatio']}"),
     )
     self._lp_stiffness = ListItemSP(
       title=lambda: f"{tr('Learned Tire Stiffness Factor')}: {self._lp_text['stiffnessFactor']}",

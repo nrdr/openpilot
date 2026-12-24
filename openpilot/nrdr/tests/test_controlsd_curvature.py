@@ -19,6 +19,7 @@ from openpilot.nrdr.features.lateral.steer_ratio_tuning import (
 from openpilot.nrdr.hooks.controlsd import vehicle_model_state
 from openpilot.nrdr.params import ParamSnapshot
 from openpilot.selfdrive.car.lateral_gear import Gear, steering_gear_allowed
+from openpilot.selfdrive.controls.lib.latcontrol_angle import LatControlAngle
 from openpilot.sunnypilot.livedelay.helpers import get_lat_delay
 
 POSES = ((-135.0, 5.0, 1.7, 0.035), (47.5, 22.0, -1.2, -0.025),
@@ -122,6 +123,32 @@ def old_measurement(controls):
 
 def assert_same_bits(actual, expected):
   assert struct.pack("!d", actual) == struct.pack("!d", expected)
+
+
+@pytest.mark.parametrize("pose", POSES)
+def test_atm_control_frames_always_use_startup_ratio(measure_controlsd, pose):
+  cp = car_params("HONDA_CLARITY", b"39990+TRW+A020")
+  cp.steerControlType, cp.steerRatio, cp.steerLimitTimer = "angle", 16.50, 0.8
+  controls = controls_for(cp, settings(1), pose, 0.85)
+  controls.LaC = LatControlAngle(cp, None, None, 0.01)
+  controls.sm["carState"].steeringPressed = False
+  angle, speed, offset, roll = pose
+  reference = VehicleModel(cp)
+  reference.update_params(0.85, cp.steerRatio)
+  expected = -reference.calc_curvature(math.radians(angle - offset), speed, roll)
+  for seq, (active, mode, learned) in enumerate(((False, 1, 17.135), (True, 3, 23.), (True, 1, math.nan), (False, 0, 12.))):
+    controls.get_lat_active = lambda _sm, active=active: active
+    controls.sm["vehicleParameters"].steerRatio = learned
+    controls.nrdr_live_params.snapshot = ParamSnapshot(seq, settings(mode, NrdrSteerRatioModelBlend=True))
+    assert_same_bits(measure_controlsd(controls), expected)
+    selection = controls.LaC.steer_ratio_selection
+    assert selection.effective_mode == SteerRatioMode.ATM
+    assert controls.VM.sR == cp.steerRatio
+    assert selection.desired_angle_no_offset(controls.VM, angle, speed, roll, expected) + offset == pytest.approx(angle)
+    _, target, _ = controls.LaC.update(active, controls.sm["carState"], controls.VM, controls.sm["vehicleParameters"],
+                                       False, expected / 2, None, False, controls.lat_delay)
+    half_angle = math.degrees(reference.get_steer_from_curvature(-expected / 2, speed, roll)) + offset
+    assert target == pytest.approx(half_angle if active else angle)
 
 
 @pytest.mark.parametrize("kind", NON_RACK)
