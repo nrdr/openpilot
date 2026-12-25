@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, cast
 import base64
 import ctypes
 import gc
-from functools import cached_property
+from functools import cached_property, partial
 import os
 os.environ['GMMU'] = '0' # for chestnut fast loading, noop for qcom
 os.environ.setdefault('AM_POWER_LIMIT', '100')
@@ -48,6 +48,7 @@ from openpilot.selfdrive.modeld.constants import ModelConstants, Plan
 from openpilot.selfdrive.modeld.helpers import MODELS_DIR, chestnut_present, chestnut_compiled, modeld_pkl_path, load_oob, wait_for_chestnut
 from openpilot.sunnypilot import jetlink_adapter
 from openpilot.sunnypilot.livedelay.helpers import get_lat_delay
+from openpilot.sunnypilot.modeld_v2.blendful import Blendful
 from openpilot.sunnypilot.modeld_v2.modeld_base import ModelStateBase
 from openpilot.sunnypilot.selfdrive.controls.lib.relc import RoadEdgeLaneChangeController
 from openpilot.nrdr.features.services import admit_default_artifact
@@ -70,7 +71,8 @@ BIG_MODEL_TIMEOUT = 60
 
 def get_action_from_model(model_output: dict[str, np.ndarray], prev_action: log.ModelDataV2.Action,
                           lat_action_t: float, long_action_t: float, v_ego: float, ptm_controller: bool = False,
-                          lateral_speed: float | None = None) -> log.ModelDataV2.Action:
+                          lateral_speed: float | None = None,
+                          blendful: Callable[[float], float] | None = None) -> log.ModelDataV2.Action:
   v_lat = v_ego if lateral_speed is None else lateral_speed  # speed that turns the lateral output into curvature
   if 'action' not in model_output:
     plan = model_output['plan'][0]
@@ -86,6 +88,8 @@ def get_action_from_model(model_output: dict[str, np.ndarray], prev_action: log.
   else:
     desired_accel = model_output['action'][0,1]
     desired_curvature = model_output['action'][0,0] / (max(2.5 if ptm_controller else 1.0, v_lat))**2
+  if blendful is not None:
+    desired_curvature += blendful(desired_curvature)
   stop = should_stop(v_ego, desired_accel)
   desired_accel = smooth_value(desired_accel, prev_action.desiredAcceleration, LONG_SMOOTH_SECONDS)
   if v_ego > MIN_LAT_CONTROL_SPEED:
@@ -403,6 +407,7 @@ def main(demo=False):
 
   DH = DesireHelper()
   RELC = RoadEdgeLaneChangeController()
+  blendful = Blendful()
 
   while True:
     # Keep receiving frames until we are at least 1 frame ahead of previous extra frame
@@ -527,21 +532,22 @@ def main(demo=False):
         lateral_speed = speed_bound.update(
           v_ego, sm["carState"].aEgo, plan_speed(ModelConstants.T_IDXS, model_output['plan'][0][:, Plan.VELOCITY][:, 0]),
           speed_floor, not sm['carControl'].longActive)
+      lane_guidance_mode = lane_guidance_mode_from_params(params)
+      if lane_guidance_mode == LaneGuidanceMode.BLENDFUL and isinstance(model, ModelState) and model.chestnut:
+        # The bundled big model's outputs are not checked against what Blendful reads. Do not leave
+        # the selection armed to resume by itself when the small model takes over.
+        set_lane_guidance_mode(params, LaneGuidanceMode.MODEL_ONLY, block=False)
+        lane_guidance_mode = LaneGuidanceMode.MODEL_ONLY
+      blendful_active = desire == log.Desire.none and not DH.lane_turn_held and DH.lane_change_state == log.LaneChangeState.off
       action = get_action_from_model(model_output, prev_action, lat_action_t, long_action_t, v_ego,
-                                     ptm_controller=firmware_profile is not None, lateral_speed=lateral_speed)
+                                     ptm_controller=firmware_profile is not None, lateral_speed=lateral_speed,
+                                     blendful=partial(blendful.update, model_output, v_ego, blendful_active,
+                                                      enabled=lane_guidance_mode == LaneGuidanceMode.BLENDFUL))
       prev_action = action
       fill_model_msg(modelv2_send, model_output, action,
                      publish_state, meta_main.frame_id, meta_extra.frame_id, frame_id,
                      frame_drop_ratio, meta_main.timestamp_eof, model_execution_time, extrinsics_calibration_seen)
       modelv2_send.modelV2.big = model.chestnut
-      # The standard runner cannot apply Blendful, but it still arbitrates the
-      # mutually exclusive selector on this exact model action.
-      lane_guidance_mode = lane_guidance_mode_from_params(params)
-      if lane_guidance_mode == LaneGuidanceMode.BLENDFUL:
-        # Do not leave an unavailable selection armed to resume automatically
-        # after a future runner change.
-        set_lane_guidance_mode(params, LaneGuidanceMode.MODEL_ONLY, block=False)
-        lane_guidance_mode = LaneGuidanceMode.MODEL_ONLY
       # For an action head report the horizon it actually received; a decoded
       # plan still uses the original actuator/processing horizon above.
       if cap_action_t and 'action' in model_output and 'action_t' in inputs:
@@ -561,6 +567,13 @@ def main(demo=False):
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
       mdv2sp_send.valid = modelv2_send.valid
       mdv2sp_send.modelDataV2SP.laneTurnDirection = DH.lane_turn_direction
+      mdv2sp_send.modelDataV2SP.blendfulCurvature = blendful.curvature
+      mdv2sp_send.modelDataV2SP.blendfulTrust = float(blendful.trust)
+      mdv2sp_send.modelDataV2SP.modelCurvature = float(blendful.model_curvature)
+      mdv2sp_send.modelDataV2SP.blendfulGoingAround = bool(blendful.going_around)
+      mdv2sp_send.modelDataV2SP.blendfulLeftProb = blendful.l_prob
+      mdv2sp_send.modelDataV2SP.blendfulRightProb = blendful.r_prob
+      mdv2sp_send.modelDataV2SP.blendfulLaneWidth = float(blendful.lane_width.x)
 
       fill_driving_model_data(drivingdata_send, modelv2_send)
       fill_pose_msg(posenet_send, model_output, meta_main.frame_id, vipc_dropped_frames, meta_main.timestamp_eof, extrinsics_calibration_seen)

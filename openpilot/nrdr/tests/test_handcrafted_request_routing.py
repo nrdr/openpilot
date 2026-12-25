@@ -366,7 +366,7 @@ class TestHandcraftedRequestRouting(unittest.TestCase):
           self.assertFalse(any(call.args[0] == key for call in self.params.put.call_args_list))
 
   def test_lane_guidance_mode_is_validated_and_mirrors_the_legacy_bool(self):
-    self.namespace["_vehicle_tuning_capabilities"].return_value = {"custom_model_active": True}
+    self.namespace["_vehicle_tuning_capabilities"].return_value = {"custom_model_active": False}
     for mode in (0, 1, 2):
       for compression in (False, True):
         with self.subTest(mode=mode, compression=compression):
@@ -379,7 +379,7 @@ class TestHandcraftedRequestRouting(unittest.TestCase):
           self.params.put_bool.assert_called_once_with("LaneCentering", mode == 1, block=True)
           self.generic_write.assert_not_called()
 
-  def test_lane_guidance_rejects_invalid_values_and_blendful_without_a_custom_model(self):
+  def test_lane_guidance_rejects_invalid_values(self):
     self.namespace["_vehicle_tuning_capabilities"].return_value = {"custom_model_active": True}
     for value in (b"-1", b"3", b"1.0", b" 1", b"+1", b"garbage"):
       with self.subTest(value=value):
@@ -389,12 +389,6 @@ class TestHandcraftedRequestRouting(unittest.TestCase):
           self.save_params({"LaneGuidanceMode": self._encode(value)})
         self.params.put.assert_not_called()
         self.params.put_bool.assert_not_called()
-
-    self.namespace["_vehicle_tuning_capabilities"].return_value = {"custom_model_active": False}
-    with self.assertRaisesRegex(ValueError, "custom model"):
-      self.save_params({"LaneGuidanceMode": self._encode(b"2")})
-    self.params.put.assert_not_called()
-    self.params.put_bool.assert_not_called()
 
 
 if __name__ == "__main__":

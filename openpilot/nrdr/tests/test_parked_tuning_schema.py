@@ -161,15 +161,14 @@ def test_completed_preset_is_editable_parked_but_pending_apply_is_not(key, offro
   assert values == snapshot  # Editing eligibility never clears the completed marker.
 
 
-def test_compiled_blendful_keeps_custom_model_and_pending_apply_guards(items):
+def test_compiled_blendful_needs_no_custom_model_and_keeps_pending_apply_guard(items):
   item = items["LaneGuidanceMode"]
   sunny = next(option for option in item["options"] if option["value"] == 2)
   values = {"IsOffroad": True, "NrdrSuggestedSettings": True, "NrdrHandcraftedLateralTune": False,
-            "custom_model_active": True}
+            "custom_model_active": False}
   assert allowed(item, values) and allowed(sunny, values)
   assert not allowed(item, {**values, "NrdrHandcraftedLateralTune": True})
   assert not allowed(item, {**values, "IsOffroad": False})
-  assert not allowed(sunny, {**values, "custom_model_active": False})
 
 
 @pytest.mark.parametrize("controller", [1, 2])
