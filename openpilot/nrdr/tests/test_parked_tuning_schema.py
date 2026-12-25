@@ -56,6 +56,17 @@ def items(schema):
   return {item["key"]: item for item in items_in(schema)}
 
 
+def test_speed_limit_slowdown_lead_requires_map_assist(items):
+  lead = items["NrdrSpeedLimitLeadSeconds"]
+  assert (lead["min"], lead["max"], lead["step"], lead["unit"]) == (0, 10, 1, "s")
+  values = {"nrdr_longitudinal_tuning_available": True, "SpeedLimitMode": 3, "SpeedLimitPolicy": 3}
+  for policy in range(5):
+    assert allowed(lead, {**values, "SpeedLimitPolicy": policy}, "visibility") == (policy != 0)
+  for mode in range(3):
+    assert not allowed(lead, {**values, "SpeedLimitMode": mode}, "visibility")
+  assert not allowed(lead, {**values, "nrdr_longitudinal_tuning_available": False}, "visibility")
+
+
 def test_angle_lookahead_follows_controller_and_allows_manual_onroad(items):
   absolute, old = items["NrdrClarityAngleLookaheadMs"], items["LagdToggleDelay"]
   assert (absolute["min"], absolute["max"], absolute["step"], absolute["unit"]) == (0, 400, 5, "ms")

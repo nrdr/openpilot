@@ -4061,6 +4061,36 @@
                       "equals": 2
                     }
                   ]
+                },
+                {
+                  "key": "NrdrSpeedLimitLeadSeconds",
+                  "widget": "option",
+                  "title": "Speed Limit Slowdown Lead",
+                  "description": "Start slowing this many extra seconds before a lower mapped limit. At 0, timing depends only on speed and the size of the drop.",
+                  "min": 0,
+                  "max": 10,
+                  "step": 1,
+                  "unit": "s",
+                  "visibility": [
+                    {
+                      "type": "capability",
+                      "field": "nrdr_longitudinal_tuning_available",
+                      "equals": true
+                    },
+                    {
+                      "type": "param",
+                      "key": "SpeedLimitMode",
+                      "equals": 3
+                    },
+                    {
+                      "type": "not",
+                      "condition": {
+                        "type": "param",
+                        "key": "SpeedLimitPolicy",
+                        "equals": 0
+                      }
+                    }
+                  ]
                 }
               ]
             }

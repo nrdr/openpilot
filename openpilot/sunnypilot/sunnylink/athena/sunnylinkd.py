@@ -459,6 +459,8 @@ def saveParams(params_to_update: dict[str, str], compression: bool = False) -> N
           raise ValueError("Invalid offset type")
         if key in ("SpeedLimitValueOffset", "NrdrSpeedLimitPercentOffset") and not -30 <= selected <= 30:
           raise ValueError("Offset outside slider range")
+        if key == "NrdrSpeedLimitLeadSeconds" and not 0 <= selected <= 10:
+          raise ValueError("Slowdown lead outside slider range")
       elif param_type == ParamKeyType.FLOAT:
         selected = float(decoded)
         if not math.isfinite(selected):

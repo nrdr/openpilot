@@ -19,8 +19,8 @@ LONG_SCALE_KEYS = frozenset(("LongPidTuneScale", "LongPidTuneScaleAggressive", "
 # Target selection is independent of the controller's tune/learning ownership.
 CRUISE_PREFERENCE_KEYS = frozenset((
   "SmartCruiseControlVision", "SmartCruiseControlMap", "SpeedLimitMode", "SpeedLimitPolicy",
-  "SpeedLimitOffsetType", "SpeedLimitValueOffset", "NrdrSpeedLimitPercentOffset", "CustomAccIncrementsEnabled",
-  "CustomAccShortPressIncrement", "CustomAccLongPressIncrement",
+  "SpeedLimitOffsetType", "SpeedLimitValueOffset", "NrdrSpeedLimitPercentOffset", "NrdrSpeedLimitLeadSeconds",
+  "CustomAccIncrementsEnabled", "CustomAccShortPressIncrement", "CustomAccLongPressIncrement",
 ))
 # Historical name retained for RPC type validation, not an edit lock.
 # MVL ignores incompatible tuning at runtime; saved choices stay editable.

@@ -8,6 +8,7 @@ from typing import Union
 import pytest
 
 from opendbc.car.structs import car
+from openpilot.nrdr.features.longitudinal.policy import nrdr_longitudinal_enabled
 from openpilot.nrdr.params.tuning_policy import MVL_LOCK_KEYS, tuning_write_allowed
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -426,9 +427,11 @@ def test_lateral_diagnostic_callback_can_clear_manual_experimental_without_unloc
 def test_speed_limit_ui_refresh_never_overwrites_saved_mode(saved, active, offroad):
   ui = state(saved, active, offroad=offroad)
   ui.params["SpeedLimitMode"] = 3
+  ui.params["SpeedLimitPolicy"] = 3
   # Simulate a stale UI availability snapshot; the boot-latched CP remains authoritative.
   ui.has_longitudinal_control = ui.has_icbm = ui.is_sp_release = False
   env = {"Widget": Widget, "ui_state": ui, "tuning_write_allowed": tuning_write_allowed, "tr": lambda s: s,
+         "SpeedLimitPolicy": NS(car_state_only=0), "nrdr_longitudinal_enabled": nrdr_longitudinal_enabled,
          "SpeedLimitMode": NS(off=0, information=1, warning=2, assist=3), "SpeedLimitOffsetType": NS(off=0, fixed=1, percentage=2)}
   definitions("openpilot/nrdr/ui/settings_policy.py", {"apply_speed_limit_preferences"}, env)
   definitions("openpilot/selfdrive/ui/sunnypilot/layouts/settings/cruise_sub_layouts/speed_limit_settings.py",
@@ -440,6 +443,10 @@ def test_speed_limit_ui_refresh_never_overwrites_saved_mode(saved, active, offro
     visible = []
     layout._speed_limit_value_offset = NS(set_visible=visible.append)
     layout._speed_limit_percent_offset = NS(set_visible=visible.append)
+    layout._slowdown_lead = NS(set_visible=visible.append)
     layout._update_state()
-    assert visible == [mode == 1, mode == 2]
+    assert visible == [mode == 1, mode == 2, True]
+  ui.params["SpeedLimitPolicy"] = 0
+  layout._update_state()
+  assert visible[-1] is False
   assert not ui.params.writes and ui.params["SpeedLimitMode"] == 3

@@ -2,6 +2,10 @@
 
 **Current behavior:** openpilot-owned cruise targets use whole mph or km/h. A 75.9 mph SET selects 75 mph (120.7008 km/h), subject to the configured preset and controller bounds. Percentage offsets apply before flooring: 55 mph + 15% selects 63 mph. The wire encoding below is for the cluster only. Other legacy whole-km/h clusters retain the existing 0.6233 / 0.0995 display calibration; direct-mph clusters need no conversion. Factory-owned speed readbacks, measured speed and continuous control calculations are not rounded down.
 
+## Legacy imperial SET display
+
+At 55 mph + 13%, the target is 62 mph, not 62.15. With a 62 mph target, a Clarity driver reported a 63 mph SET readout while the transmitted display byte was 100 km/h. Both 99 and 100 round back to 62 in the legacy display model. For openpilot-owned SET, use the nearest calibrated byte, `round((mph - 0.0995) / 0.6233)`, which gives 99. This is a display encoding, not a change to cruise speed. The physical result still needs confirmation. Type 2 uses **100** at the same target, as measured below.
+
 ## Original Pilot sweep
 
 The Nidec Pilot's cluster and the C3X do not round the same input. The C3X displays mph from the fractional cruise setpoint; the dash receives an integer in `ACC_HUD.CRUISE_SPEED`. In a December 13, 2026 Pilot sweep, MVL advanced the setpoint in 1.6 km/h steps. Dividing the transmitted integer km/h by **1.61**, then rounding to the nearest mph, reproduced **all 51** reported cluster readings from 40 through 90 mph. This is an empirical display model, not a claim about Honda's firmware or the car's actual speed.

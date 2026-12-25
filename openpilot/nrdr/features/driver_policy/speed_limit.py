@@ -2,12 +2,14 @@ import math
 import time
 
 from openpilot.common.constants import CV
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import LIMIT_ADAPT_ACC
 from opendbc.car.structs import car
 
 
 HONDA_MPH_PER_KPH = 0.6233
 HONDA_MPH_OFFSET = 0.0995
 LIMIT_AHEAD_PREEMPTIVE_DISTANCE = 1000.0
+MAP_UPDATE_PERIOD = 1.0  # seconds
 
 
 def is_honda(CP: car.CarParams) -> bool:
@@ -61,11 +63,33 @@ class SpeedLimitConfirmation:
     self._held_until = 0.0
     return time.monotonic() <= held_until
 
+
 def apply_map_limit(resolver, map_data, speed_limit: float, next_speed_limit: float, source) -> bool:
-  distance = max(0.0, map_data.speedLimitAheadDistance)
+  distance = map_data.speedLimitAheadDistance
   resolver.limit_solutions[source] = speed_limit
   resolver.distance_solutions[source] = 0.0
-  if 0.0 < next_speed_limit < speed_limit and distance <= LIMIT_AHEAD_PREEMPTIVE_DISTANCE:
+  previous = resolver.map_approach
+  resolver.map_approach = None
+  if not (0.0 < next_speed_limit < speed_limit and 0.0 <= distance <= LIMIT_AHEAD_PREEMPTIVE_DISTANCE):
+    return True
+
+  # Use sunnypilot's approach deceleration. Positive offsets must not shorten
+  # the allowance for the posted limit; a lower selected target needs more room.
+  speed = max(0.0, resolver.v_ego)
+  target = min(next_speed_limit, resolver.target_for_limit(next_speed_limit))
+  slowdown = max(0.0, (speed ** 2 - target ** 2) / (-2.0 * LIMIT_ADAPT_ACC))
+  threshold = slowdown + speed * resolver.lead_seconds
+
+  # Slowing shrinks the threshold. Don't return to the higher SET while
+  # approaching the same sign, but drop the hold if the sign recedes.
+  # Map distance is unsigned and can increase for one update at the boundary.
+  if (previous is not None and previous[:2] == (speed_limit, next_speed_limit)
+      and distance <= previous[2] + speed * MAP_UPDATE_PERIOD):
+    resolver.map_approach = (speed_limit, next_speed_limit, min(distance, previous[2]))
+  elif 0.0 < distance <= threshold:  # Zero also represents a missing map position.
+    resolver.map_approach = (speed_limit, next_speed_limit, distance)
+
+  if resolver.map_approach is not None:
     resolver.limit_solutions[source] = next_speed_limit
     resolver.distance_solutions[source] = distance
   return True

@@ -12,6 +12,8 @@ from openpilot.selfdrive.ui.sunnypilot.layouts.settings.cruise_sub_layouts.speed
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Mode as SpeedLimitMode
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import OffsetType as SpeedLimitOffsetType
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Policy as SpeedLimitPolicy
+from openpilot.nrdr.features.longitudinal.policy import nrdr_longitudinal_enabled
 from openpilot.nrdr.ui import apply_speed_limit_preferences
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.sunnypilot.widgets import get_highlighted_description
@@ -94,6 +96,14 @@ class SpeedLimitSettingsLayout(Widget):
       description=self._get_offset_description,
       label_callback=lambda value: f"{value}%",
     )
+    self._slowdown_lead = option_item_sp(
+      title=lambda: tr("Speed Limit Slowdown Lead"),
+      param="NrdrSpeedLimitLeadSeconds",
+      min_value=0,
+      max_value=10,
+      description=lambda: tr("Start slowing this many extra seconds before a lower mapped limit. At 0, timing depends only on speed and the size of the drop."),
+      label_callback=lambda value: f"{value} s",
+    )
 
     items = [
       self._speed_limit_mode,
@@ -103,6 +113,7 @@ class SpeedLimitSettingsLayout(Widget):
       self._speed_limit_offset_type,
       self._speed_limit_value_offset,
       self._speed_limit_percent_offset,
+      self._slowdown_lead,
     ]
     return items
 
@@ -160,6 +171,8 @@ class SpeedLimitSettingsLayout(Widget):
     offset_type = ui_state.params.get("SpeedLimitOffsetType", return_default=True)
     self._speed_limit_value_offset.set_visible(offset_type == SpeedLimitOffsetType.fixed)
     self._speed_limit_percent_offset.set_visible(offset_type == SpeedLimitOffsetType.percentage)
+    self._slowdown_lead.set_visible(speed_limit_mode_param == SpeedLimitMode.assist and nrdr_longitudinal_enabled(ui_state.CP)
+                                    and ui_state.params.get("SpeedLimitPolicy", return_default=True) != SpeedLimitPolicy.car_state_only)
 
   def _render(self, rect):
     if self._current_panel == PanelType.POLICY:

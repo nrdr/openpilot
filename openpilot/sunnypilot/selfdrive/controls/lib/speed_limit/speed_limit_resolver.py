@@ -70,6 +70,8 @@ class SpeedLimitResolver:
       self.params
     )
     self.offset_value = self._read_offset_value()
+    self.lead_seconds = self._read_lead_seconds()
+    self.map_approach: tuple[float, float, float] | None = None
 
     self.speed_limit = 0.
     self.speed_limit_last = 0.
@@ -82,10 +84,7 @@ class SpeedLimitResolver:
       self.speed_limit_final = self.speed_limit_offset = 0.
       return
 
-    # Keep the posted limit intact. Apply the full offset before rounding once.
-    unit = CV.KPH_TO_MS if self.is_metric else CV.MPH_TO_MS
-    target = max(0, whole_speed((self.speed_limit + self._get_speed_limit_offset()) / unit))
-    self.speed_limit_final = target * unit
+    self.speed_limit_final = self.target_for_limit(self.speed_limit)
     self.speed_limit_offset = self.speed_limit_final - self.speed_limit
     self.speed_limit_last = self.speed_limit
     self.speed_limit_final_last = self.speed_limit_final
@@ -108,20 +107,27 @@ class SpeedLimitResolver:
         self.speed_limit_final_last = whole_speed(self.speed_limit_final_last / unit) * unit
       self.offset_type = get_sanitize_int_param("SpeedLimitOffsetType", OffsetType.min().value, OffsetType.max().value, self.params)
       self.offset_value = self._read_offset_value()
+      self.lead_seconds = self._read_lead_seconds()
+
+  def _read_lead_seconds(self) -> int:
+    if not self.nrdr_enabled:
+      return 0
+    return max(0, min(10, self.params.get("NrdrSpeedLimitLeadSeconds", return_default=True)))
 
   def _read_offset_value(self) -> int:
     key = "NrdrSpeedLimitPercentOffset" if self.offset_type == OffsetType.percentage else "SpeedLimitValueOffset"
     return max(-30, min(30, self.params.get(key, return_default=True)))
 
-  def _get_speed_limit_offset(self) -> float:
-    if self.offset_type == OffsetType.off:
-      return 0
-    elif self.offset_type == OffsetType.fixed:
-      return float(self.offset_value * (CV.KPH_TO_MS if self.is_metric else CV.MPH_TO_MS))
+  def target_for_limit(self, speed_limit: float) -> float:
+    # Keep the posted limit intact. Apply the full offset before rounding once.
+    unit = CV.KPH_TO_MS if self.is_metric else CV.MPH_TO_MS
+    if self.offset_type == OffsetType.fixed:
+      speed_limit += self.offset_value * unit
     elif self.offset_type == OffsetType.percentage:
-      return float(self.offset_value * 0.01 * self.speed_limit)
-    else:
+      speed_limit += self.offset_value * 0.01 * speed_limit
+    elif self.offset_type != OffsetType.off:
       raise NotImplementedError("Offset not supported")
+    return max(0, whole_speed(speed_limit / unit)) * unit
 
   def _reset_limit_sources(self, source: custom.LongitudinalPlanSP.SpeedLimit.Source) -> None:
     self.limit_solutions[source] = 0.
@@ -140,8 +146,13 @@ class SpeedLimitResolver:
     gps_data = sm[self._gps_location_service]
     map_data = sm['liveMapDataSP']
 
-    gps_fix_age = time.monotonic() - gps_data.unixTimestampMillis * 1e-3
-    if gps_fix_age > LIMIT_MAX_MAP_DATA_AGE:
+    if self.nrdr_enabled:
+      # Both receive times use the same monotonic clock as SubMaster.update.
+      oldest = min(sm.recv_time[self._gps_location_service], sm.recv_time['liveMapDataSP'])
+      if not sm.valid['liveMapDataSP'] or not oldest or time.monotonic() - oldest > LIMIT_MAX_MAP_DATA_AGE:
+        self.map_approach = None
+        return
+    elif time.monotonic() - gps_data.unixTimestampMillis * 1e-3 > LIMIT_MAX_MAP_DATA_AGE:
       return
 
     speed_limit = map_data.speedLimit if map_data.speedLimitValid else 0.
