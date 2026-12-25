@@ -114,12 +114,13 @@ build_clean_panda() (
 )
 
 validate_runtime_linkage() {
-  local locationd="$BUILD_DIR/openpilot/sunnypilot/selfdrive/locationd/locationd"
-  local liblive="$BUILD_DIR/openpilot/sunnypilot/selfdrive/locationd/models/generated/liblive.so"
-  local readelf_bin artifact dynamic_section relative
+  local locationd="$BUILD_DIR/openpilot/selfdrive/locationd"
+  local readelf_bin artifact dynamic_section relative symbols symbol
 
-  [ -f "$locationd" ] || die "missing Sunny locationd: $locationd"
-  [ -f "$liblive" ] || die "missing Sunny locationd runtime library: $liblive"
+  # The manager now starts Python locationd and gps_fuser instead of native locationd_llk.
+  for artifact in "$locationd/locationd.py" "$BUILD_DIR/openpilot/sunnypilot/selfdrive/locationd/gps_fuser.py"; do
+    [ -f "$artifact" ] && [ -s "$artifact" ] || die "missing or empty location runtime: $artifact"
+  done
 
   if [ -n "$READELF_BIN" ]; then
     readelf_bin="$(command -v "$READELF_BIN" 2>/dev/null || true)"
@@ -129,16 +130,18 @@ validate_runtime_linkage() {
   [ -n "$readelf_bin" ] || die "readelf is required to validate release runtime linkage"
   [ -x "$readelf_bin" ] || die "readelf is not executable: $readelf_bin"
 
-  dynamic_section="$("$readelf_bin" -d "$locationd" 2>/dev/null)" || \
-    die "could not inspect Sunny locationd dynamic linkage"
-  grep -Fq 'liblive.so' <<< "$dynamic_section" || \
-    die "Sunny locationd does not declare its liblive.so dependency"
-  grep -Fq '$ORIGIN/models/generated' <<< "$dynamic_section" || \
-    die "Sunny locationd does not use a relocatable \$ORIGIN runtime path"
-  if grep -Fq "$BUILD_DIR" <<< "$dynamic_section"; then
-    die "Sunny locationd runtime path embeds the temporary build directory"
-    return 1
-  fi
+  # Rednose loads filters by path with dlopen and resolves ekf_get with dlsym.
+  # They are not DT_NEEDED dependencies of a standalone locationd executable.
+  for artifact in "$BUILD_DIR/rednose_repo/rednose/helpers/ekf_sym_pyx.so" "$locationd"/models/generated/lib{pose,car}.so; do
+    [ -f "$artifact" ] && [ -s "$artifact" ] || die "missing or empty location runtime: $artifact"
+    symbol=ekf_get
+    if [[ "$artifact" == */ekf_sym_pyx.so ]]; then
+      symbol=PyInit_ekf_sym_pyx
+    fi
+    symbols="$("$readelf_bin" --dyn-syms --wide "$artifact")" || die "could not inspect location runtime: $artifact"
+    awk -v name="$symbol" '$4 == "FUNC" && $5 == "GLOBAL" && $6 == "DEFAULT" && $7 != "UND" && $8 == name { found=1 }
+      END { exit !found }' <<< "$symbols" || die "missing export $symbol: $artifact"
+  done
 
   while IFS= read -r -d '' artifact; do
     dynamic_section="$("$readelf_bin" -d "$artifact" 2>/dev/null || true)"

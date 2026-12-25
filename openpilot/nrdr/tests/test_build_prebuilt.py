@@ -125,37 +125,43 @@ done
     assert ("full-build artifact" if fault == "stale" else "did not produce") in result.stderr
 
 
-def write_fake_readelf(path: Path, log_path: Path, locationd_runpath: str) -> None:
+LOCATION_SCRIPTS = ("openpilot/selfdrive/locationd/locationd.py", "openpilot/sunnypilot/selfdrive/locationd/gps_fuser.py")
+LOCATION_LIBS = ("openpilot/selfdrive/locationd/models/generated/libpose.so",
+                 "openpilot/selfdrive/locationd/models/generated/libcar.so",
+                 "rednose_repo/rednose/helpers/ekf_sym_pyx.so")
+
+
+def write_fake_readelf(path: Path, log_path: Path, runpath: str, undefined: str) -> None:
   path.parent.mkdir(parents=True, exist_ok=True)
   contents = "\n".join((
     "#!/usr/bin/env bash",
     f"printf '%s\\n' \"$*\" >> {shell_quote(bash_path(log_path))}",
     'artifact="${@: -1}"',
-    'if [[ "$1" == "-h" || "$1" == "--file-header" ]]; then',
-    "  printf '%s\\n' 'ELF Header:' '  Class:                             ELF64'",
-    'elif [[ "$artifact" == */locationd ]]; then',
-    "  printf '%s\\n' 'Dynamic section at offset 0x0 contains 2 entries:'",
-    "  printf '%s\\n' ' 0x0000000000000001 (NEEDED)             Shared library: [liblive.so]'",
-    f"  printf '%s\\n' {shell_quote(f' 0x000000000000001d (RUNPATH)            Library runpath: [{locationd_runpath}]')}",
+    'if [[ "$1" == "--dyn-syms" ]]; then',
+    '  symbol=ekf_get',
+    '  if [[ "$artifact" == */ekf_sym_pyx.so ]]; then symbol=PyInit_ekf_sym_pyx; fi',
+    '  index=11',
+    f'  if [[ "$symbol" == "{undefined}" ]]; then index=UND; fi',
+    '  echo "148: 000000000000fe30 12 FUNC GLOBAL DEFAULT $index $symbol"',
+    'elif [[ "$1" == "-d" ]]; then',
+    f"  printf '%s\\n' {shell_quote(f' 0x000000000000001d (RUNPATH) Library runpath: [{runpath}]')}",
     "else",
-    "  printf '%s\\n' 'Dynamic section at offset 0x0 contains 1 entry:'",
-    "  printf '%s\\n' ' 0x000000000000000e (SONAME)             Library soname: [liblive.so]'",
+    "  exit 1",
     "fi",
-    "exit 0",
     "",
   ))
   path.write_text(contents, encoding="utf-8")
   make_executable(path)
 
 
-def make_runtime_linkage_fixture(build: Path) -> tuple[Path, Path]:
-  locationd = build / "openpilot" / "sunnypilot" / "selfdrive" / "locationd" / "locationd"
-  liblive = locationd.parent / "models" / "generated" / "liblive.so"
-  for artifact in (locationd, liblive):
+def make_runtime_linkage_fixture(build: Path) -> dict[Path, bytes]:
+  artifacts = {}
+  for relative in (*LOCATION_SCRIPTS, *LOCATION_LIBS):
+    artifact = build / relative
     artifact.parent.mkdir(parents=True, exist_ok=True)
-    artifact.write_bytes(b"\x7fELF fake test artifact\n")
-    make_executable(artifact)
-  return locationd, liblive
+    artifacts[artifact] = b"pass\n" if relative.endswith(".py") else b"\x7fELF fake test artifact\n"
+    artifact.write_bytes(artifacts[artifact])
+  return artifacts
 
 
 def make_startup_probes(tmp_path: Path) -> tuple[Path, Path, Path]:
@@ -439,7 +445,7 @@ def test_communication_diagnostics_and_logging_survive_empty_alert_handlers(fail
   sm.all_checks = lambda: sm.all_alive() and sm.all_freq_ok() and all(sm.valid.values())
   events = set()
   state = SimpleNamespace(sm=sm, events=SimpleNamespace(contains=lambda _: False, add=events.add),
-                          big_model_loading=False, big_model_ready_t=0., logged_comm_issue=None)
+                          big_model_loading=False, big_model_ready_t=0., accelerator=SimpleNamespace(settling=False), logged_comm_issue=None)
   logger = Mock()
   namespace = {"self": state, "num_events": 0, "len": lambda _: len(events), "cloudlog": logger,
                "time": SimpleNamespace(monotonic=lambda: 100.),
@@ -513,16 +519,21 @@ def test_entry_points_resolve_repository_without_source_override(tmp_path: Path,
   assert not build.exists()
 
 
-def test_runtime_linkage_check_rejects_locationd_runpath_into_temporary_build_tree(tmp_path: Path) -> None:
+@pytest.mark.parametrize("fault", ["none", "build_path", "ekf_get", "PyInit_ekf_sym_pyx", *LOCATION_SCRIPTS, *LOCATION_LIBS])
+def test_runtime_linkage_check(tmp_path: Path, fault: str) -> None:
   source = make_source(tmp_path, [], [])
   original_head = init_repo(source)
   build = tmp_path / "prebuilt-build"
-  locationd, liblive = make_runtime_linkage_fixture(build)
-  artifact_bytes = {artifact: artifact.read_bytes() for artifact in (locationd, liblive)}
+  artifact_bytes = make_runtime_linkage_fixture(build)
   readelf = tmp_path / "tools" / "readelf"
   readelf_log = tmp_path / "readelf.log"
-  absolute_runpath = f"{bash_path(build)}/openpilot/sunnypilot/selfdrive/locationd/models/generated"
-  write_fake_readelf(readelf, readelf_log, f"$ORIGIN/models/generated:{absolute_runpath}")
+  runpath = "$ORIGIN"
+  if fault == "build_path":
+    runpath += f":{bash_path(build)}/openpilot/selfdrive/locationd/models/generated"
+  elif build / fault in artifact_bytes:
+    (build / fault).unlink()
+    del artifact_bytes[build / fault]
+  write_fake_readelf(readelf, readelf_log, runpath, fault)
 
   result = run_builder(
     source / "release" / BUILD_SCRIPT.name,
@@ -532,34 +543,20 @@ def test_runtime_linkage_check_rejects_locationd_runpath_into_temporary_build_tr
     READELF_BIN=bash_path(readelf),
   )
 
-  assert result.returncode != 0, result_details(result)
-  assert "temporary build directory" in f"{result.stdout}\n{result.stderr}"
-  assert all(artifact.read_bytes() == contents for artifact, contents in artifact_bytes.items())
-  assert_repo_unchanged(source, original_head)
-
-
-def test_runtime_linkage_check_accepts_relocatable_locationd_runpath(tmp_path: Path) -> None:
-  source = make_source(tmp_path, [], [])
-  original_head = init_repo(source)
-  build = tmp_path / "prebuilt-build"
-  locationd, liblive = make_runtime_linkage_fixture(build)
-  artifact_bytes = {artifact: artifact.read_bytes() for artifact in (locationd, liblive)}
-  readelf = tmp_path / "tools" / "readelf"
-  readelf_log = tmp_path / "readelf.log"
-  write_fake_readelf(readelf, readelf_log, "$ORIGIN/models/generated")
-
-  result = run_builder(
-    source / "release" / BUILD_SCRIPT.name,
-    source=source,
-    build=build,
-    PREBUILT_RUNTIME_CHECK_ONLY="1",
-    READELF_BIN=bash_path(readelf),
-  )
-
-  assert result.returncode == 0, result_details(result)
-  readelf_invocations = readelf_log.read_text(encoding="utf-8").splitlines()
-  assert any(str(PurePosixPath(*locationd.relative_to(build).parts)) in line for line in readelf_invocations)
-  assert any(str(PurePosixPath(*liblive.relative_to(build).parts)) in line for line in readelf_invocations)
+  if fault == "none":
+    assert result.returncode == 0, result_details(result)
+    calls = readelf_log.read_text(encoding="utf-8").splitlines()
+    for library in LOCATION_LIBS:
+      for option in ("--dyn-syms", "-d"):
+        assert any(line.startswith(option) and line.endswith(library) for line in calls)
+  else:
+    assert result.returncode != 0, result_details(result)
+    if fault == "build_path":
+      assert "temporary build directory" in result.stderr
+    elif fault in ("ekf_get", "PyInit_ekf_sym_pyx"):
+      assert f"missing export {fault}" in result.stderr
+    else:
+      assert "missing or empty location runtime" in result.stderr and fault in result.stderr
   assert all(artifact.read_bytes() == contents for artifact, contents in artifact_bytes.items())
   assert_repo_unchanged(source, original_head)
 
