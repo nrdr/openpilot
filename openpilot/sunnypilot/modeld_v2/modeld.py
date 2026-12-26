@@ -46,6 +46,7 @@ from openpilot.sunnypilot.modeld_v2.meta_helper import load_meta_constants
 from openpilot.sunnypilot.modeld_v2.camera_offset_helper import CameraOffsetHelper
 from openpilot.sunnypilot import jetlink_adapter
 from openpilot.sunnypilot.modeld_v2.light_frame import get_light_warp_matrix
+from openpilot.sunnypilot.modeld_v2.speed_limit_input import SpeedLimitInput
 from openpilot.sunnypilot.livedelay.helpers import get_lat_delay
 from openpilot.sunnypilot.modeld_v2.modeld_base import ModelStateBase
 from openpilot.sunnypilot.modeld_v2.helpers import load_model
@@ -133,6 +134,11 @@ class ModelState(ModelStateBase):
     self.vision_output_slices = self.adapter.vision_output_slices
     self.policy_output_slices = self.adapter.policy_output_slices
     self._policy_slices_list = self.adapter._policy_slices_list
+    # Upstream encodes a constant action scale as a slice marker, not a prediction.
+    self.action_curvature_speed = next((s['action_curvature_speed'].stop for s in (self.vision_output_slices, *self._policy_slices_list)
+                                        if 'action_curvature_speed' in s), None)
+    if self.action_curvature_speed is not None and self.action_curvature_speed <= 0:
+      raise ValueError("Invalid action curvature speed")
     output_names = set(self.vision_output_slices).union(*self._policy_slices_list)
     self.uses_plan = model_uses_plan(output_names, self.mlsim)
     self._combined_model_type = self.adapter._combined_model_type
@@ -277,7 +283,8 @@ class ModelState(ModelStateBase):
                                                    ptm_controller=ptm_controller)
     else:
       desired_accel = model_output['action'][0, 1]
-      desired_curvature = model_output['action'][0, 0] / (max(2.5, v_lat))**2
+      action_speed = self.action_curvature_speed if self.action_curvature_speed is not None else max(2.5, v_lat)
+      desired_curvature = model_output['action'][0, 0] / action_speed**2
     if blendful is not None:
       desired_curvature += blendful(desired_curvature)
 
@@ -388,8 +395,11 @@ def main(demo=False):
   # messaging
   pub_socks = ["modelV2", "drivingModelData", "cameraOdometry", "modelDataV2SP"] + (["chestnutGpuState"] if CHESTNUT else [])
   pm = PubMaster(pub_socks)
+  # Subscribe for the fallback as well, even when the primary does not use road context.
+  needs_context = any('speed_limit' in m.numpy_inputs for m in (model, small_model))
+  speed_limit_input = SpeedLimitInput(1)
   sm = SubMaster(["deviceState", "carState", "narrowRoadCameraState", "extrinsicsCalibration", "driverMonitoringState",
-                  "carControl", "controlsState", "lateralDelay"])
+                  "carControl", "controlsState", "lateralDelay"] + (["longitudinalPlanSP", "radarTracks"] if needs_context else []))
 
   publish_state = PublishState()
   chestnut_state = ChestnutGpuState(pm, model.chestnut) if CHESTNUT else None
@@ -541,7 +551,9 @@ def main(demo=False):
       inputs['fidx'] = fidx_seconds
 
     if 'speed_limit' in model.numpy_inputs:
-      inputs['speed_limit'] = np.zeros(1, dtype=np.float32)
+      if speed_limit_input.width != model.numpy_inputs['speed_limit'].size:
+        speed_limit_input = SpeedLimitInput(model.numpy_inputs['speed_limit'].size)
+      inputs['speed_limit'] = speed_limit_input.update(sm).reshape(model.numpy_inputs['speed_limit'].shape)
 
     model.frame_drop_ratio = frame_drop_ratio
     mt1 = time.perf_counter()
@@ -577,7 +589,8 @@ def main(demo=False):
         prev_action.desiredCurvature = sm['controlsState'].curvature
       blendful_active = desire == log.Desire.none and not DH.lane_turn_held and DH.lane_change_state == log.LaneChangeState.off
       lateral_speed = None
-      if speed_bound is not None and 'plan' in model_output and sm.all_checks(['carState', 'carControl']):
+      if (speed_bound is not None and getattr(model, 'action_curvature_speed', None) is None and
+          'plan' in model_output and sm.all_checks(['carState', 'carControl'])):
         lateral_speed = speed_bound.update(
           v_ego, sm["carState"].aEgo, plan_speed(model.constants.T_IDXS, model_output['plan'][0][:, Plan.VELOCITY][:, 0]),
           2.5 if 'action' in model_output else 1.0, not sm['carControl'].longActive)

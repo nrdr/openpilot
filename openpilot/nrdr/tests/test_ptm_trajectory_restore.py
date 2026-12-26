@@ -69,7 +69,7 @@ def test_decoders_match_former_off_vectors_and_preserve_non_ptm(timing, path, so
   action = load_function(path, "get_action_from_model", timing)
   sunny = path.startswith("sunnypilot")
   mlsim = generation is not None and generation >= 11
-  model = NS(generation=generation, mlsim=mlsim, LAT_SMOOTH_SECONDS=smooth,
+  model = NS(generation=generation, mlsim=mlsim, LAT_SMOOTH_SECONDS=smooth, action_curvature_speed=None,
              LONG_SMOOTH_SECONDS=.3, MIN_LAT_CONTROL_SPEED=.3, constants=ModelConstants, PLANPLUS_CONTROL=1.4)
   timing["LAT_SMOOTH_SECONDS"] = smooth
   times = np.asarray(ModelConstants.T_IDXS)

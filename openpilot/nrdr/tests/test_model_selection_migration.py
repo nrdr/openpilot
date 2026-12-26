@@ -82,7 +82,7 @@ def test_local_rebuilds_extend_only_qcom_catalog_without_duplicates(source, hard
   existing = SimpleNamespace(ref='pop', internalName='PMV2')
   namespace = {'COMMA_HARDWARE': hardware, 'HARDWARE': SimpleNamespace(get_device_type=lambda: 'mici'),
                'Paths': SimpleNamespace(model_root=lambda: '/models'),
-               'verified_rebuild_bundles': lambda root, camera: [local],
+               'verified_rebuild_bundles': lambda root, camera: [], 'qcom_experiments': lambda camera: [local],
                'ModelParser': SimpleNamespace(_parse_bundle=lambda bundle: SimpleNamespace(**bundle))}
   path = Path(__file__).resolve().parents[3] / 'openpilot/sunnypilot/models/fetcher.py'
   methods = [n for n in ast.parse(path.read_text()).body if isinstance(n, ast.FunctionDef)

@@ -82,6 +82,12 @@ def admit_selected_artifact(path: str | Path, bundle, camera: tuple[int, int], *
   path = Path(path)
   source_sha = str(bundle.models[0].artifact.downloadUri.sha256).lower()
   compiler_ref = str(getattr(bundle, "tinygradRef", ""))
+  for entry in manifest.get("qcom_experiments", []):
+    digest = entry["models"][0]["artifact"]["download_uri"]["sha256"]
+    if bundle.ref == entry["ref"] or bundle.internalName == entry["short_name"] or source_sha == digest:
+      if (device != "QCOM" or bundle.ref != entry["ref"] or bundle.internalName != entry["short_name"] or
+          source_sha != digest or compiler_ref != entry["tinygrad_ref"] or compiler_ref not in PLAIN_ARTIFACT_REFS):
+        raise ModelAdmissionError(f"Experimental model {entry['short_name']} does not match the pinned QCOM catalog")
   for trial in manifest.get("local_trials", []):
     entry = trial["catalog_bundle"]
     digest = entry["models"][0]["artifact"]["download_uri"]["sha256"]
@@ -128,6 +134,14 @@ def _listed_digest(path: Path, identity: tuple[int, ...]) -> str:
   # Sunnylink and the picker can poll. Rehash on replacement/change, not on every poll.
   # Selection and runtime admission independently verify contents without this cache.
   return artifact_sha256(path)
+
+
+def qcom_experiments(camera: tuple[int, int]) -> list[dict]:
+  """Pinned upstream full-frame experiments, separate from the regular model catalog."""
+  manifest = _read_record(_MANIFEST)
+  if f"driving_foveatedwarp_{camera[0]}x{camera[1]}_tinygrad.pkl" not in manifest.get("portable_warps", {}):
+    return []
+  return manifest.get("qcom_experiments", [])
 
 
 def verified_rebuild_bundles(model_root: str | Path, camera: tuple[int, int]) -> list[dict]:

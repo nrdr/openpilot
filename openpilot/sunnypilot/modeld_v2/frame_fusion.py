@@ -44,7 +44,9 @@ def fused_with_warp(cam_w: int, cam_h: int, chestnut: bool):  # load_model's ext
     if "input_specs" not in extras:
       return {}
     # Admission must precede mapping any kernel bytes, including optional crops.
-    warp = admit_default_artifact(f"{models}/{big}driving_warp_{cam_w}x{cam_h}_tinygrad.pkl")
+    view = extras["metadata"].get("metadata", {}).get("view")
+    kind = "foveatedwarp" if view == "foveated" else "warp"
+    warp = admit_default_artifact(f"{models}/{big}driving_{kind}_{cam_w}x{cam_h}_tinygrad.pkl")
     light = ""
     if "light_img" in extras["input_specs"]:
       light = str(admit_default_artifact(f"{models}/{big}driving_lightwarp_{cam_w}x{cam_h}_tinygrad.pkl"))

@@ -23,8 +23,9 @@ def decoder():
   exec(compile(ast.Module(body=[method], type_ignores=[]), str(path), 'exec'), namespace)
   state = NS(generation=None, LONG_SMOOTH_SECONDS=0, constants=ModelConstants, mlsim=False)
 
-  def decode(output, speed):
-    return namespace['get_action_from_model'](state, output, NS(desiredAcceleration=0), 0.3, 0.4, speed)
+  def decode(output, speed, scale=None, bound=None):
+    state.action_curvature_speed = scale
+    return namespace['get_action_from_model'](state, output, NS(desiredAcceleration=0), 0.3, 0.4, speed, lateral_speed=bound)
 
   return decode, plan_curvature
 
@@ -38,6 +39,17 @@ def test_action_curvature(decoder, speed, lateral, expected):
   assert action.desiredCurvature == pytest.approx(expected)
   assert action.desiredAcceleration == -0.25
   plan_curvature.assert_not_called()
+
+
+@pytest.mark.parametrize('speed', [0., 1., 5., 27., 45.])
+@pytest.mark.parametrize('scale', [20, 40])
+def test_declared_action_scale_is_independent_of_speed_and_bound(decoder, speed, scale):
+  decode, _ = decoder
+  output = {'action': np.array([[-24., .25]])}
+  action = decode(output, speed, scale=scale, bound=12.)
+  assert action.desiredCurvature == pytest.approx(-24 / scale**2)
+  assert action.desiredAcceleration == .25
+  assert decode(output, speed, bound=12.).desiredCurvature == pytest.approx(-24 / 12**2)
 
 
 def test_plan_decoder_still_uses_actual_speed(decoder):

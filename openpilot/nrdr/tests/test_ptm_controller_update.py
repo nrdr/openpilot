@@ -79,7 +79,7 @@ class TestPtmUpdate(unittest.TestCase):
                  "PLAN": PLAN, "lateral_source": lateral_source}
     function("sunnypilot/modeld_v2/fill_model_msg.py", "get_curvature_from_output", namespace)
     prev = NS(desiredCurvature=.001, desiredAcceleration=.1)
-    model = NS(constants=ModelConstants, mlsim=True, PLANPLUS_CONTROL=1., generation=9,
+    model = NS(constants=ModelConstants, mlsim=True, PLANPLUS_CONTROL=1., generation=9, action_curvature_speed=None,
                LAT_SMOOTH_SECONDS=0., LONG_SMOOTH_SECONDS=.3, MIN_LAT_CONTROL_SPEED=.3)
     for path in ("selfdrive/modeld/modeld.py", "sunnypilot/modeld_v2/modeld.py"):
       action = function(path, "get_action_from_model", namespace)

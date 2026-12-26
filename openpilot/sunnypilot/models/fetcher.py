@@ -14,7 +14,7 @@ from openpilot.common.hardware.hw import Paths
 from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot.models.helpers import is_bundle_version_compatible
 from openpilot.cereal import custom
-from openpilot.nrdr.features.services.model_artifacts import PLAIN_ARTIFACT_REFS, verified_rebuild_bundles
+from openpilot.nrdr.features.services.model_artifacts import PLAIN_ARTIFACT_REFS, qcom_experiments, verified_rebuild_bundles
 
 
 class ModelParser:
@@ -95,7 +95,7 @@ def local_rebuilds_for_source(source):
   if source != "qcom" or not COMMA_HARDWARE:
     return []
   camera = (1344, 760) if HARDWARE.get_device_type() == "mici" else (1928, 1208)
-  return verified_rebuild_bundles(Paths.model_root(), camera)
+  return verified_rebuild_bundles(Paths.model_root(), camera) + qcom_experiments(camera)
 
 
 def include_local_rebuilds(bundles, source):

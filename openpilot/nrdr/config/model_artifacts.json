@@ -19,6 +19,8 @@
     "big_driving_warp_1928x1208_tinygrad.pkl": "1e8b4e7be07b2b3040a33c0abdd9798b55514ee9bae2069c9babdec506cdd360"
   },
   "portable_warps": {
+    "driving_foveatedwarp_1344x760_tinygrad.pkl": "d31e21118084775c1b9fb3571d9a2ea094e30b95e34fb23ee814f3c260865fad",
+    "driving_foveatedwarp_1928x1208_tinygrad.pkl": "91812fb32ba6a9e33ebe6d5d2c85e84b5cbecdd6c1344115ae82857ae3410254",
     "big_driving_lightwarp_1344x760_tinygrad.pkl": "1baac6f02902df5689e9e275633c122a9955b7c57de2681e0137e1724c1f32dd",
     "big_driving_lightwarp_1928x1208_tinygrad.pkl": "0478837491c584b2212e31a91c494a908b8fb048205700f05a02a13ee7fc9b90",
     "big_driving_warp_1344x760_tinygrad.pkl": "f1689356ff8e516f87e3d75f6b53e66953a11ee5a97e859b4808c9a16bfe671b",
@@ -38,6 +40,40 @@
       "size": 69699274
     }
   },
+  "qcom_experiments": [
+    {
+      "short_name": "ALKV1.2",
+      "display_name": "Alpha large Kronos v1.2 (December 20, 2026)",
+      "is_20hz": true,
+      "is_big": false,
+      "ref": "941e389b490aad1c9a62e2c06925755622f3083f",
+      "environment": "development",
+      "runner": "tinygrad",
+      "index": 86,
+      "minimum_selector_version": "21",
+      "generation": "12",
+      "build_time": "2026-12-20T17:57:40Z",
+      "overrides": {
+        "folder": "Full frame experiment",
+        "lat": ".0",
+        "long": ".3"
+      },
+      "models": [
+        {
+          "type": "chunked",
+          "artifact": {
+            "file_name": "driving_alpha_large_kronos_v1_2_december_20_2026_tinygrad.pkl",
+            "download_uri": {
+              "url": "https://huggingface.co/datasets/sunnypilot/sunnypilot_models_v1/resolve/main/models/recompiled1/model-Alpha%20large%20Kronos%20v1.2%20%28December%2020%2C%202026%29-952/driving_alpha_large_kronos_v1_2_december_20_2026_tinygrad.pkl",
+              "sha256": "0c2f778dab1c44f2fc927b4bbf1265e4d180efe05bfa3b097789052b27f9ee8c"
+            }
+          }
+        }
+      ],
+      "tinygrad_ref": "5d186bdb43c2bcc6c56b6ececf427c34bada0de9",
+      "onnx_sha256": "eb9133e4ba1296a5498c15c302d282224236535ee63d3fcdc2212658c0477b97"
+    }
+  ],
   "local_trials": [{
     "camera": [1344, 760], "device": "QCOM",
     "catalog_bundle": {
