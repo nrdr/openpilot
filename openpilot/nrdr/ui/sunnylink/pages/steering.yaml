@@ -71,7 +71,7 @@ sections:
       - key: NrdrTurnDesireRefresh
         widget: toggle
         title: Turn Desire Refresh
-        description: "Experimental. Repeats a signaled turn request while waiting to turn. Requires Lane Turn Desire; does not keep the request after the signal cancels."
+        description: "Experimental. Repeats a request while waiting to turn. Requires Lane Turn Desire. Chronos, Kronos and Aragonos only get the initial request, even when this is on."
         enablement:
         - {type: offroad_only}
         - {type: param, key: LaneTurnDesire, equals: true}

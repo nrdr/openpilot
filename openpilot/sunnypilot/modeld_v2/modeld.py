@@ -18,6 +18,7 @@ from setproctitle import setproctitle
 
 import openpilot.cereal.messaging as messaging
 from openpilot.common.hardware import COMMA_HARDWARE
+from openpilot.common.constants import CV
 from openpilot.selfdrive.modeld.helpers import chestnut_present, wait_for_chestnut
 from openpilot.cereal import log
 from opendbc.car.structs import car
@@ -57,6 +58,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.relc import RoadEdgeLaneChangeC
 from openpilot.nrdr.features.services import ModelAdmissionError, admit_selected_artifact, admit_default_artifact
 from openpilot.nrdr.features.lateral.model_source import PTM_LAT_SMOOTH_SECONDS, delay_input, lateral_source, model_uses_plan
 from openpilot.nrdr.features.lateral.lane_guidance import LaneGuidanceMode, lane_guidance_mode_from_params
+from openpilot.nrdr.features.lateral.turn_desire_refresh import SINGLE_PULSE_MODELS
 from openpilot.nrdr.features.lateral import lateral_speed_bound
 from openpilot.nrdr.features.lateral.lateral_speed_bound import LateralSpeedBound, plan_speed
 
@@ -107,6 +109,8 @@ class ModelState(ModelStateBase):
     else:
       model_bundle = get_active_bundle(chestnut=chestnut)
     self.generation = model_bundle.generation if model_bundle is not None else None
+    self.single_turn_pulse = getattr(model_bundle, 'internalName', None) in SINGLE_PULSE_MODELS
+    self.aragonos = getattr(model_bundle, 'ref', None) == 'nrdr-aragonos-v1'
     overrides = {override.key: override.value for override in model_bundle.overrides} if model_bundle else {}
 
     self.LAT_SMOOTH_SECONDS = float(overrides.get('lat', ".0"))
@@ -285,6 +289,12 @@ class ModelState(ModelStateBase):
       desired_accel = model_output['action'][0, 1]
       action_speed = self.action_curvature_speed if self.action_curvature_speed is not None else max(2.5, v_lat)
       desired_curvature = model_output['action'][0, 0] / action_speed**2
+      if getattr(self, 'aragonos', False) and 'plan' in model_output and 0. < lat_action_t and v_ego < 50 * CV.MPH_TO_MS:
+        # Blend in curvature units at the action head's horizon before guidance and the single output filter.
+        weight = 0.25 * min(1., (50. - v_ego * CV.MS_TO_MPH) / 5.)
+        path = get_curvature_from_output(model_output, model_output['plan'][0], v_lat, lat_action_t, self.mlsim,
+                                         ptm_controller=ptm_controller)
+        desired_curvature += weight * (path - desired_curvature)
     if blendful is not None:
       desired_curvature += blendful(desired_curvature)
 
@@ -594,6 +604,10 @@ def main(demo=False):
         lateral_speed = speed_bound.update(
           v_ego, sm["carState"].aEgo, plan_speed(model.constants.T_IDXS, model_output['plan'][0][:, Plan.VELOCITY][:, 0]),
           2.5 if 'action' in model_output else 1.0, not sm['carControl'].longActive)
+      # For an action head, decode and report the horizon it actually received.
+      # Plan-only models retain the original actuator/processing horizon.
+      if cap_action_t and 'action' in model_output and (small_action_t or (JETLINK and model.chestnut)):
+        lat_action_t = min(lat_action_t, 0.4)
       action = model.get_action_from_model(
         model_output, prev_action, lat_action_t, long_action_t, v_ego,
         partial(blendful.update, model_output, v_ego, blendful_active,
@@ -606,10 +620,6 @@ def main(demo=False):
                      publish_state, meta_main.frame_id, meta_extra.frame_id, frame_id,
                      frame_drop_ratio, meta_main.timestamp_eof, model_execution_time, live_calib_seen, meta_constants)
       modelv2_send.modelV2.big = model.chestnut
-      # For an action head report the horizon it actually received; a decoded
-      # plan still uses the original actuator/processing horizon above.
-      if cap_action_t and 'action' in model_output and (small_action_t or (JETLINK and model.chestnut)):
-        lat_action_t = min(lat_action_t, 0.4)
       set_lateral_action_timing(modelv2_send, mdv2sp_send, lat_action_t,
                                 lateral_source=lateral_source(model_output, jetlink_adapter.model_mlsim(model)), delay_input=delay_input(model.numpy_inputs))
       modelv2_send.modelV2.action.laneGuidanceMode = int(lane_guidance_mode)
@@ -621,6 +631,8 @@ def main(demo=False):
       lane_change_prob = l_lane_change_prob + r_lane_change_prob
       left_edge, right_edge = RELC.update_and_fill(modelv2_send.modelV2, mdv2sp_send.modelDataV2SP, v_ego)
       turn_active = DH.turn_frames > 0
+      # Follow the running engine (including fallback), not the saved picker selection.
+      DH.lane_turn_controller.single_pulse = getattr(model, 'single_turn_pulse', False)
       DH.update(sm['carState'], sm['carControl'].latActive, lane_change_prob, left_edge, right_edge)
       # a re-pulse sent late in a turn outlives it and reads as another turn coming: drop it once the model has finished the turn
       turn_clear_pending = (turn_clear_pending or turn_active) and DH.turn_frames == 0

@@ -84,6 +84,9 @@ def admit_selected_artifact(path: str | Path, bundle, camera: tuple[int, int], *
   compiler_ref = str(getattr(bundle, "tinygradRef", ""))
   for entry in manifest.get("qcom_experiments", []):
     digest = entry["models"][0]["artifact"]["download_uri"]["sha256"]
+    # A preset shares the upstream weights. Keep the original selection on its normal admission path.
+    if "base_ref" in entry and bundle.ref == entry["base_ref"] and bundle.internalName == entry["base_short_name"]:
+      continue
     if bundle.ref == entry["ref"] or bundle.internalName == entry["short_name"] or source_sha == digest:
       if (device != "QCOM" or bundle.ref != entry["ref"] or bundle.internalName != entry["short_name"] or
           source_sha != digest or compiler_ref != entry["tinygrad_ref"] or compiler_ref not in PLAIN_ARTIFACT_REFS):
@@ -137,11 +140,14 @@ def _listed_digest(path: Path, identity: tuple[int, ...]) -> str:
 
 
 def qcom_experiments(camera: tuple[int, int]) -> list[dict]:
-  """Pinned upstream full-frame experiments, separate from the regular model catalog."""
+  """Offer pinned models and presets only for cameras with both required transforms."""
   manifest = _read_record(_MANIFEST)
-  if f"driving_foveatedwarp_{camera[0]}x{camera[1]}_tinygrad.pkl" not in manifest.get("portable_warps", {}):
+  warps = manifest.get("portable_warps", {})
+  suffix = f"_{camera[0]}x{camera[1]}_tinygrad.pkl"
+  if "driving_lightwarp" + suffix not in warps:
     return []
-  return manifest.get("qcom_experiments", [])
+  return [entry for entry in manifest.get("qcom_experiments", [])
+          if "driving_" + entry.get("warp", "warp") + suffix in warps]
 
 
 def verified_rebuild_bundles(model_root: str | Path, camera: tuple[int, int]) -> list[dict]:

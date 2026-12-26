@@ -2,6 +2,8 @@
 
 Parameter `NrdrTurnDesireRefresh`, default off. Read with the other Lane Turn Desire settings. Only acts when Lane Turn Desire is on.
 
+Chronos (`CHRONOS`), Chronos 1.1 (`C1.1`), Kronos v1.2 (`ALKV1.2`) and Aragonos ignore refresh. Each continuous eligible turn gets one rising edge, even across a stop and restart. A cancellation, direction change, or loss of eligibility still ends the request. The saved refresh preference remains available to other models.
+
 On the C4: **Settings → Device → Lateral Tuning → Turn Desire Refresh**. Also available in Sunnylink under **Steering → nrdr → Lateral Tuning**. The switch is editable only while parked and with Lane Turn Desire enabled.
 
 ## Problem

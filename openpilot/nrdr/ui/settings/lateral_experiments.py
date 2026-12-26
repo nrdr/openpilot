@@ -7,8 +7,8 @@ LATERAL_EXPERIMENTS = (
    "Experimental. Can reduce requested steering when you control speed and the model expects a faster turn. "
    "Not used by PTM torque controllers. Takes effect next drive."),
   ("NrdrTurnDesireRefresh", "Turn Desire Refresh",
-   "Experimental. Repeats a signaled turn request while waiting to turn. Requires Lane Turn Desire; "
-   "does not keep the request after the signal cancels."),
+   "Experimental. Repeats a request while waiting to turn. Requires Lane Turn Desire. "
+   "Chronos, Kronos and Aragonos only get the initial request, even when this is on."),
 )
 
 

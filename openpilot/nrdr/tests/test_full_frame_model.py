@@ -11,8 +11,7 @@ from openpilot.sunnypilot.modeld_v2.speed_limit_input import SpeedLimitInput, pa
 
 @pytest.mark.parametrize("camera", [(1344, 760), (1928, 1208)])
 def test_full_frame_selection_and_pins(camera, monkeypatch):
-  entry, = model_artifacts.qcom_experiments(camera)
-  assert entry["short_name"] == "ALKV1.2"
+  entry = next(b for b in model_artifacts.qcom_experiments(camera) if b["short_name"] == "ALKV1.2")
   assert entry["tinygrad_ref"] in model_artifacts.PLAIN_ARTIFACT_REFS
   assert entry["models"][0]["artifact"]["download_uri"]["sha256"] == "0c2f778dab1c44f2fc927b4bbf1265e4d180efe05bfa3b097789052b27f9ee8c"
   assert not model_artifacts.qcom_experiments((1, 1))
@@ -28,7 +27,7 @@ def test_full_frame_selection_and_pins(camera, monkeypatch):
 
 
 def test_experiment_rejects_mismatched_metadata(tmp_path):
-  entry, = model_artifacts.qcom_experiments((1344, 760))
+  entry = next(b for b in model_artifacts.qcom_experiments((1344, 760)) if b["short_name"] == "ALKV1.2")
   digest = entry["models"][0]["artifact"]["download_uri"]["sha256"]
   model = NS(models=[NS(artifact=NS(downloadUri=NS(sha256=digest)))], ref=entry["ref"],
              internalName=entry["short_name"], tinygradRef=entry["tinygrad_ref"])

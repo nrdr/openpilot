@@ -2,6 +2,7 @@ from openpilot.cereal import log, custom
 from openpilot.common.params import Params
 from openpilot.common.parameterized import parameterized
 from openpilot.common.test import OpenpilotTestCase
+from openpilot.nrdr.features.lateral.turn_desire_refresh import SINGLE_PULSE_MODELS
 
 from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper, LaneChangeState, LaneChangeDirection
 from openpilot.sunnypilot.selfdrive.controls.lib.lane_turn_desire import LaneTurnController, LANE_CHANGE_SPEED_MIN
@@ -45,6 +46,7 @@ class TestLaneTurnDesire(OpenpilotTestCase):
     dh.turn_repulse = 12
     controller = dh.lane_turn_controller
     controller.enabled = True
+    controller.single_pulse = "TSFDOM" in SINGLE_PULSE_MODELS
     controller.refresh_enabled = enabled
     controller.lane_turn_value = LANE_CHANGE_SPEED_MIN
     for frame in range(dh.turn_repulse + 1):
@@ -52,6 +54,31 @@ class TestLaneTurnDesire(OpenpilotTestCase):
       assert controller.held
       blank = enabled and frame == dh.turn_repulse - 1
       assert controller.get_turn_direction() == (TurnDirection.none if blank else TurnDirection.turnLeft)
+
+  @parameterized.expand([("CHRONOS",), ("C1.1",), ("ALKV1.2",), ("Aragonos",)])
+  def test_single_pulse_across_stop_and_param_reload(self, name):
+    dh = DesireHelper()
+    controller = dh.lane_turn_controller
+    controller.single_pulse = name in SINGLE_PULSE_MODELS
+    controller.params.put("LaneTurnDesire", True)
+    controller.params.put("LaneTurnValue", 20.0)
+    controller.params.put("NrdrTurnDesireRefresh", True)
+    car = DummyCarState(leftBlinker=True)
+    for speed in [5.] * 150 + [0.] * 90 + [5.] * 200:
+      car.vEgo = speed
+      dh.update(car, True, 1.0)
+      assert dh.lane_turn_held and dh.lane_turn_direction == TurnDirection.turnLeft
+      assert dh.desire == log.Desire.turnLeft
+    assert controller.refresh_enabled and controller.refresh.refreshes == 0
+    car.leftBlinker = False
+    dh.update(car, True, 1.0)
+    assert not dh.lane_turn_held and dh.desire == log.Desire.none
+    car.rightBlinker = True
+    dh.update(car, True, 1.0)
+    assert dh.desire == log.Desire.turnRight
+    car.rightBlindspot = True
+    dh.update(car, True, 1.0)
+    assert not dh.lane_turn_held and dh.desire == log.Desire.none
 
   def test_lane_turn_overrides_lane_change(self):
     dh = DesireHelper()

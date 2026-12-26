@@ -42,7 +42,41 @@
   },
   "qcom_experiments": [
     {
+      "short_name": "Aragonos",
+      "display_name": "Aragonos",
+      "is_20hz": true,
+      "is_big": false,
+      "ref": "nrdr-aragonos-v1",
+      "base_ref": "cc2fd49db586d9d01ef97d90a0fb98cbe11f92c2",
+      "base_short_name": "C1.1",
+      "environment": "development",
+      "runner": "tinygrad",
+      "index": 87,
+      "minimum_selector_version": "21",
+      "generation": "12",
+      "build_time": "2026-12-10T20:45:33Z",
+      "overrides": {
+        "folder": "nrdr",
+        "lat": ".1",
+        "long": ".3"
+      },
+      "models": [
+        {
+          "type": "chunked",
+          "artifact": {
+            "file_name": "driving_chronos_1_1_december_02_2026_tinygrad.pkl",
+            "download_uri": {
+              "url": "https://huggingface.co/datasets/sunnypilot/sunnypilot_models_v1/resolve/main/models/recompiled1/model-Chronos%201.1%20%28December%2002%2C%202026%29-929/driving_chronos_1_1_december_02_2026_tinygrad.pkl",
+              "sha256": "c0637eb4af4647f596c65e0c7685607c716785eabb02d787cdd0641975ac4c89"
+            }
+          }
+        }
+      ],
+      "tinygrad_ref": "5d186bdb43c2bcc6c56b6ececf427c34bada0de9"
+    },
+    {
       "short_name": "ALKV1.2",
+      "warp": "foveatedwarp",
       "display_name": "Alpha large Kronos v1.2 (December 20, 2026)",
       "is_20hz": true,
       "is_big": false,

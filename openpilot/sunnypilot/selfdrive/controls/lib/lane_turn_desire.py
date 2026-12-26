@@ -27,6 +27,7 @@ class LaneTurnController:
     self.enabled = self.params.get_bool("LaneTurnDesire")
     self.refresh = TurnDesireRefresh(TurnDirection.none, DT_MDL)
     self.refresh_enabled = turn_desire_refresh.enabled(self.params)
+    self.single_pulse = False
     self.held = False
 
   def read_params(self):
@@ -52,7 +53,8 @@ class LaneTurnController:
     self.held = self.enabled and requested != TurnDirection.none
     # Respect the model's desire history without a second pulse clock bypassing the live refresh setting.
     self.refresh.refresh_frames = max(1, self.DH.turn_repulse - 1)
-    self.turn_direction = self.refresh.update(requested, v_ego, wheel_toward, self.refresh_enabled and self.enabled)
+    allow_refresh = self.refresh_enabled and self.enabled and not self.single_pulse
+    self.turn_direction = self.refresh.update(requested, v_ego, wheel_toward, allow_refresh)
 
   def get_turn_direction(self):
     if not self.enabled:

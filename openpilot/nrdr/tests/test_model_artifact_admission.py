@@ -65,6 +65,30 @@ def test_local_trial_picker_and_runner_pin_the_same_bytes_and_camera(tmp_path, r
     admission.admit_selected_artifact(path, selected, camera, device='QCOM')
 
 
+def test_preset_shares_only_the_pinned_chronos_weights(tmp_path, runtime):
+  camera = (1344, 760)
+  entry = next(b for b in admission.qcom_experiments(camera) if b['short_name'] == 'Aragonos')
+  artifact = entry['models'][0]['artifact']
+  assert artifact['download_uri']['sha256'] == 'c0637eb4af4647f596c65e0c7685607c716785eabb02d787cdd0641975ac4c89'
+  path = tmp_path / artifact['file_name']
+  path.write_bytes(b'SPTGPLN1test')
+  artifact['download_uri']['sha256'] = admission.artifact_sha256(path)
+  runtime['qcom_experiments'] = [entry]
+  selected = bundle(path, entry['tinygrad_ref'])
+  selected.ref, selected.internalName = entry['base_ref'], entry['base_short_name']
+  assert admission.admit_selected_artifact(path, selected, camera, device='QCOM') == path
+  selected.ref = entry['ref']
+  with pytest.raises(admission.ModelAdmissionError):
+    admission.admit_selected_artifact(path, selected, camera, device='QCOM')
+  selected.internalName = entry['short_name']
+  assert admission.admit_selected_artifact(path, selected, camera, device='QCOM') == path
+  with pytest.raises(admission.ModelAdmissionError):
+    admission.admit_selected_artifact(path, selected, camera, device='AMD')
+  path.write_bytes(b'SPTGPLN1changed')
+  with pytest.raises(admission.ModelAdmissionError):
+    admission.admit_selected_artifact(path, selected, camera, device='QCOM')
+
+
 def test_unknown_default_pkl_is_not_unpickled(tmp_path, runtime):
   path = tmp_path / 'driving.pkl'
   path.write_bytes(b'old ABI')

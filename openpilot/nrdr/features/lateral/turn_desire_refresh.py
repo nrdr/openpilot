@@ -15,6 +15,7 @@ through unchanged.
 See openpilot/nrdr/docs/turn_desire_refresh_2026-11-20.md.
 """
 PARAM = "NrdrTurnDesireRefresh"
+SINGLE_PULSE_MODELS = frozenset({"CHRONOS", "C1.1", "ALKV1.2", "Aragonos"})
 
 REFRESH_S = 5.0          # the model's pulse memory; a new pulse arrives as the old one leaves
 LAUNCH_MIN_AGE_S = 2.5   # moving off re-issues the pulse only if the last one is at least this old

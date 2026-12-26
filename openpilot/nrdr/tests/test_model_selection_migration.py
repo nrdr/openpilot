@@ -14,7 +14,7 @@ import pytest
 from openpilot.cereal import custom
 from openpilot.nrdr.features.services import ModelAdmissionError, TINYGRAD_RUNTIME_REF
 from openpilot.nrdr.features.services.model_manager import select_default_model
-from openpilot.nrdr.features.services.model_artifacts import PLAIN_ARTIFACT_REFS
+from openpilot.nrdr.features.services.model_artifacts import PLAIN_ARTIFACT_REFS, qcom_experiments
 
 
 class ParamsMemory:
@@ -263,16 +263,40 @@ def test_cached_local_failure_rechecks_changed_files(monkeypatch, helpers):
   assert not params.writes
 
 
-def test_compiler_ref_is_per_bundle_not_model_source_ref_or_catalog_blanket(helpers):
+@pytest.fixture
+def model_parser(helpers):
   # Fetching, manifest writes and networking are outside this pure parser test.
   source = Path(__file__).resolve().parents[3] / 'openpilot/sunnypilot/models/fetcher.py'
   node = next(node for node in ast.parse(source.read_text(encoding='utf-8')).body if isinstance(node, ast.ClassDef) and node.name == 'ModelParser')
   namespace = {'custom': custom, 'is_bundle_version_compatible': helpers.is_bundle_version_compatible}
   exec(compile(ast.Module(body=[node], type_ignores=[]), str(source), 'exec'), namespace)
-  ModelParser = namespace['ModelParser']
+  return namespace['ModelParser']
+
+
+@pytest.mark.parametrize('camera', [(1344, 760), (1928, 1208)])
+def test_aragonos_is_a_separate_saved_chronos_preset(camera, model_parser, helpers):
+  entries = qcom_experiments(camera)
+  preset = next(b for b in entries if b['short_name'] == 'Aragonos')
+  full_frame = next(b for b in entries if b['overrides']['folder'] == 'Full frame experiment')
+  assert preset['index'] == full_frame['index'] + 1
+  assert preset['overrides'] == {'folder': 'nrdr', 'lat': '.1', 'long': '.3'}
+  assert preset['ref'] != preset['base_ref'] and preset['base_short_name'] == 'C1.1'
+  base = dict(preset, short_name='C1.1', ref=preset['base_ref'], display_name='Chronos 1.1',
+              overrides={'folder': 'sunnypilot Models', 'lat': '.0', 'long': '.3'})
+  stock, aragonos = model_parser.parse_models({'bundles': [base, preset]})
+  assert aragonos.models[0].artifact.to_dict() == stock.models[0].artifact.to_dict()
+  for model, lat in [(aragonos, '.1'), (stock, '.0')]:
+    params = ParamsMemory({'ModelManager_ActiveBundle': model.to_dict()})
+    saved = helpers.get_selected_bundle(params)
+    assert saved.ref == model.ref and saved.internalName == model.internalName
+    assert {o.key: o.value for o in saved.overrides}['lat'] == lat
+    assert saved.generation == 12 and saved.is20hz and saved.tinygradRef == preset['tinygrad_ref']
+
+
+def test_compiler_ref_is_per_bundle_not_model_source_ref_or_catalog_blanket(model_parser):
   base = {'short_name': 'PMV2', 'display_name': 'Pop', 'index': 59, 'generation': 12, 'environment': 'development', 'runner': 'tinygrad',
               'is_20hz': True, 'minimum_selector_version': '19', 'models': [], 'ref': 'model-source', 'overrides': {'long': '.3'}}
-  parsed = ModelParser.parse_models({'tinygrad_ref': 'catalog-compiler', 'bundles': [base, dict(base, tinygrad_ref=TINYGRAD_RUNTIME_REF)]})
+  parsed = model_parser.parse_models({'tinygrad_ref': 'catalog-compiler', 'bundles': [base, dict(base, tinygrad_ref=TINYGRAD_RUNTIME_REF)]})
   assert [bundle.tinygradRef for bundle in parsed] == ['catalog-compiler', TINYGRAD_RUNTIME_REF]
   assert all(bundle.ref == 'model-source' and bundle.overrides[0].value == '.3' for bundle in parsed)
 

@@ -182,6 +182,25 @@ def test_publishers_attach_lane_guidance_mode_to_the_atomic_model_action(publish
   assert sidecar_mode.lineno < model_send_line
 
 
+def test_sunny_hybrid_curvature_uses_the_same_horizon_as_the_action_input():
+  publisher = PUBLISHERS[1]
+  tree = ast.parse(publisher.read_text(encoding="utf-8"), filename=str(publisher))
+  decode = _calls(tree, "model.get_action_from_model")[0]
+  cap = next(node for node in ast.walk(tree) if isinstance(node, ast.If)
+             and any(isinstance(n, ast.Name) and n.id == "cap_action_t" for n in ast.walk(node.test)))
+  assert _calls(tree, "action_time_input")[0].lineno < cap.lineno < decode.lineno
+  assert _attribute_name(decode.args[2]) == "lat_action_t"
+  apply_cap = compile(ast.Module(body=[cap], type_ignores=[]), str(publisher), "exec")
+  for enabled, has_action, timed, big, expected in (
+    (True, True, True, False, .4), (True, True, False, True, .4),
+    (True, False, True, False, .55), (True, True, False, False, .55), (False, True, True, False, .55),
+  ):
+    state = dict(lat_action_t=.55, cap_action_t=enabled, model_output={"action": None} if has_action else {"plan": None},
+                 small_action_t=timed, JETLINK=True, model=SimpleNamespace(chestnut=big))
+    exec(apply_cap, state)
+    assert state["lat_action_t"] == expected
+
+
 def test_standard_driving_model_action_is_copied_after_atomic_timing():
   publisher = PUBLISHERS[0]
   tree = ast.parse(publisher.read_text(encoding="utf-8"), filename=str(publisher))
