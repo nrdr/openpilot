@@ -155,8 +155,7 @@ class TestLaneCenteringStack(unittest.TestCase):
         source_class = next(node for node in ast.parse(path.read_text(encoding="utf-8")).body
                             if isinstance(node, ast.ClassDef) and node.name == class_name)
         methods = [node for node in source_class.body if isinstance(node, ast.FunctionDef)
-                     and node.name in ("_write_allowed", "_settings_writable", "_custom_model_active",
-                                       "_on_lane_guidance_mode", "_on_pause_on_signal")]
+                     and node.name in ("_write_allowed", "_settings_writable", "_on_lane_guidance_mode", "_on_pause_on_signal")]
         isolated_class = ast.ClassDef(name=class_name, bases=[], keywords=[], body=methods, decorator_list=[])
         memory = MemoryParams()
         namespace = {"ui_state": SimpleNamespace(params=memory, engaged=True, is_offroad=lambda: False),
@@ -185,8 +184,8 @@ class TestLaneCenteringStack(unittest.TestCase):
         if class_name == "LaneCenteringLayoutMici":
           memory.values["ModelRunnerTypeCache"] = 0
           panel._on_lane_guidance_mode("Blendful")
-          self.assertEqual(memory.values["LaneGuidanceMode"], 1)
-          self.assertTrue(memory.values["LaneCentering"])
+          self.assertEqual(memory.values["LaneGuidanceMode"], 2)
+          self.assertFalse(memory.values["LaneCentering"])
         for lock in ("NrdrSuggestedSettings", "NrdrHandcraftedLateralTune"):
           memory.values[lock] = True
           self.assertFalse(panel._write_allowed())
@@ -197,12 +196,11 @@ class TestLaneCenteringStack(unittest.TestCase):
           memory.values[lock] = False
 
         # Exercise a full display-order cycle with a custom runner, the Default
-        # runner, and a missing transition cache. Sunny must never trap C4 at Off.
+        # runner, and a missing transition cache. Every method is selectable on each.
         for runner in (1, 0, None):
           memory.values.update(LaneGuidanceMode=0, LaneCentering=False, ModelRunnerTypeCache=runner)
           selections = (1, 2, 0) if class_name == "LaneCenteringLayout" else ("Blendful", "Star", "Off")
-          sunny_result = 2 if runner == 1 else 0 if class_name == "LaneCenteringLayout" else 1
-          for selection, expected in zip(selections, (sunny_result, 1, 0), strict=True):
+          for selection, expected in zip(selections, (2, 1, 0), strict=True):
             panel._on_lane_guidance_mode(selection)
             self.assertEqual(memory.values["LaneGuidanceMode"], expected)
             self.assertEqual(memory.values["LaneCentering"], expected == 1)
@@ -231,7 +229,7 @@ class TestLaneCenteringStack(unittest.TestCase):
       source_class = next(node for node in ast.parse(path.read_text(encoding="utf-8")).body
                           if isinstance(node, ast.ClassDef) and node.name == class_name)
       methods = [node for node in source_class.body if isinstance(node, ast.FunctionDef)
-                 and node.name in ("_write_allowed", "_settings_writable", "_custom_model_active",
+                 and node.name in ("_write_allowed", "_settings_writable",
                                    "_on_lane_guidance_mode", "_on_pause_on_signal")]
       isolated_class = ast.ClassDef(name=class_name, bases=[], keywords=[], body=methods, decorator_list=[])
       module = ast.fix_missing_locations(ast.Module(body=[isolated_class], type_ignores=[]))
@@ -260,9 +258,9 @@ class TestLaneCenteringStack(unittest.TestCase):
                 self.assertIs(panel._write_allowed(), allowed)
                 self.assertIs(panel._settings_writable(), allowed)
                 panel._on_lane_guidance_mode(1 if class_name == "LaneCenteringLayout" else "Blendful")
-                self.assertEqual(params["LaneGuidanceMode"], 2 if allowed and runner == 1 else 1)
-                self.assertEqual(params["LaneCentering"], not (allowed and runner == 1))
-                if not allowed or (runner != 1 and class_name == "LaneCenteringLayout"):
+                self.assertEqual(params["LaneGuidanceMode"], 2 if allowed else 1)
+                self.assertEqual(params["LaneCentering"], not allowed)
+                if not allowed:
                   self.assertEqual(params.writes, [])
                 panel._on_lane_guidance_mode(2 if class_name == "LaneCenteringLayout" else "Star")
                 panel._on_pause_on_signal(False)
@@ -282,7 +280,7 @@ class TestLaneCenteringStack(unittest.TestCase):
                 self.assertEqual(dict(params), before)
                 self.assertEqual(params.writes, [])
 
-  def test_unavailable_blendful_resets_saved_and_visible_native_mode(self) -> None:
+  def test_saved_method_is_shown_with_any_model_runner(self) -> None:
     class MemoryParams:
       def __init__(self):
         self.values = {"IsOffroad": False, "LaneGuidanceMode": 2, "LaneCentering": False, "ModelRunnerTypeCache": 0}
@@ -307,9 +305,6 @@ class TestLaneCenteringStack(unittest.TestCase):
       def set_selected_button(self, value):
         self.value = value
 
-      def set_enabled_buttons(self, values):
-        self.enabled = values
-
       def set_state(self, _value):
         pass
 
@@ -331,7 +326,7 @@ class TestLaneCenteringStack(unittest.TestCase):
         source_class = next(node for node in ast.parse(path.read_text(encoding="utf-8")).body
                             if isinstance(node, ast.ClassDef) and node.name == class_name)
         methods = [node for node in source_class.body if isinstance(node, ast.FunctionDef)
-                   and node.name in ("_write_allowed", "_custom_model_active", "_on_lane_guidance_mode", "_refresh")]
+                   and node.name in ("_write_allowed", "_on_lane_guidance_mode", "_refresh")]
         isolated_class = ast.ClassDef(name=class_name, bases=[], keywords=[], body=methods, decorator_list=[])
         memory = MemoryParams()
         namespace = {
@@ -370,45 +365,20 @@ class TestLaneCenteringStack(unittest.TestCase):
           panel._strength_toggle = ValueWidget()
           panel._model_authority_toggle = ValueWidget()
 
-        panel._refresh()
-        self.assertEqual(memory.values["LaneGuidanceMode"], 0)
-        self.assertFalse(memory.values["LaneCentering"])
-        self.assertEqual(lane_action.value, 0 if class_name == "LaneCenteringLayout" else "Off")
-        if class_name == "LaneCenteringLayout":
-          self.assertEqual(lane_action.enabled, {0, 2})
-
-        if class_name == "LaneCenteringLayoutMici":
-          memory.values["LaneGuidanceMode"] = 0
-          lane_action.value = "Blendful"  # BigMultiToggle updates its display before the callback.
-          panel._on_lane_guidance_mode("Blendful")
-          self.assertEqual(memory.values["LaneGuidanceMode"], 1)
-          self.assertTrue(memory.values["LaneCentering"])
-          self.assertEqual(lane_action.value, "Star")
-
-        # ModelRunnerTypeCache is cleared briefly during an onroad transition.
-        # Unknown capability must preserve an already valid Blendful choice,
-        # while still refusing to newly arm it until tinygrad is confirmed.
-        memory.values["LaneGuidanceMode"] = 2
-        memory.values["LaneCentering"] = False
-        memory.values.pop("ModelRunnerTypeCache", None)
-        panel._refresh()
-        self.assertEqual(memory.values["LaneGuidanceMode"], 2)
-        self.assertEqual(lane_action.value, 1 if class_name == "LaneCenteringLayout" else "Blendful")
-
-        memory.values["LaneGuidanceMode"] = 1
-        panel._on_lane_guidance_mode(1 if class_name == "LaneCenteringLayout" else "Blendful")
-        self.assertEqual(memory.values["LaneGuidanceMode"], 1)
-        self.assertEqual(lane_action.value, 2 if class_name == "LaneCenteringLayout" else "Star")
-
         # Refresh must translate stored values in both directions, not use
-        # the persisted ordinal as the button index after reordering.
-        memory.values["ModelRunnerTypeCache"] = 1
-        for index, mode in enumerate(LANE_GUIDANCE_MODES):
-          memory.values["LaneGuidanceMode"] = int(mode)
-          panel._refresh()
-          self.assertEqual(lane_action.value, index if class_name == "LaneCenteringLayout" else LANE_GUIDANCE_LABELS[index])
-          if class_name == "LaneCenteringLayout":
-            self.assertEqual(lane_action.enabled, {0, 1, 2})
+        # the persisted ordinal as the button index after reordering, and
+        # never rewrite the saved method, whichever model runner is active.
+        for runner in (0, 1, None):
+          memory.values["ModelRunnerTypeCache"] = runner
+          for index, mode in enumerate(LANE_GUIDANCE_MODES):
+            shown = index if class_name == "LaneCenteringLayout" else LANE_GUIDANCE_LABELS[index]
+            memory.values["LaneGuidanceMode"] = int(mode)
+            panel._refresh()
+            self.assertEqual(lane_action.value, shown)
+            self.assertEqual(memory.values["LaneGuidanceMode"], int(mode))
+            panel._on_lane_guidance_mode(shown)
+            self.assertEqual(memory.values["LaneGuidanceMode"], int(mode))
+            self.assertEqual(lane_action.value, shown)
 
   def test_sunnylink_stack_is_nested_under_nrdr_lateral_tuning(self) -> None:
     self.assertFalse((SUNNYLINK_ROOT / "settings_ui_src/pages/lane_centering.yaml").exists())
@@ -453,8 +423,8 @@ class TestLaneCenteringStack(unittest.TestCase):
     self.assertEqual([(option["value"], option["label"]) for option in items[0]["options"]],
                      [(0, "Off"), (2, "Blendful"), (1, "Star")])
     self.assertIn("Off follows the driving model's path", items[0]["description"])
-    self.assertIn("Blendful requires a custom model", items[0]["details"])
-    self.assertIn("custom_model_active", json.dumps(items[0]["options"][1]["enablement"]))
+    self.assertIn("Blendful works with every model except the built-in big model", items[0]["details"])
+    self.assertTrue(all("enablement" not in option for option in items[0]["options"]))
     self.assertEqual(items[2]["title"], "Fade on Turn Signal")
     self.assertIn("Lane changes always pause these corrections", items[2]["description"])
     self.assertIn("even with this setting off", items[2]["description"])

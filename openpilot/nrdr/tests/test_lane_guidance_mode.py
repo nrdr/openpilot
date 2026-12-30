@@ -1,5 +1,6 @@
 import ast
 from pathlib import Path
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock
 
@@ -148,28 +149,31 @@ class TestLaneGuidanceMode(unittest.TestCase):
     self.assertTrue(slow_polls)
     self.assertTrue(all(assignment not in tuple(ast.walk(poll)) for poll in slow_polls))
 
-  def test_standard_modeld_fail_closes_and_clears_unavailable_blendful(self):
+  def test_standard_modeld_clears_blendful_only_for_the_bundled_big_model(self):
     root = Path(__file__).resolve().parents[3]
     source = (root / "openpilot/selfdrive/modeld/modeld.py").read_text(encoding="utf-8")
-    self.assertIn("if lane_guidance_mode == LaneGuidanceMode.BLENDFUL:", source)
-    self.assertIn("set_lane_guidance_mode(params, LaneGuidanceMode.MODEL_ONLY, block=False)", source)
-    self.assertIn("modelv2_send.modelV2.action.laneGuidanceMode = int(lane_guidance_mode)", source)
-    self.assertIn("mdv2sp_send.modelDataV2SP.laneGuidanceMode = int(lane_guidance_mode)", source)
-
-    tree = ast.parse(source)
-    guard = next(node for node in ast.walk(tree) if isinstance(node, ast.If)
-                 and ast.unparse(node.test) == "lane_guidance_mode == LaneGuidanceMode.BLENDFUL")
+    guard = next(node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.If)
+                 and ast.unparse(node.test).startswith("lane_guidance_mode == LaneGuidanceMode.BLENDFUL"))
     code = compile(ast.Module(body=[guard], type_ignores=[]), "standard_modeld_guard", "exec")
-    for mode in LaneGuidanceMode:
-      with self.subTest(mode=mode):
-        params = MemoryParams({"LaneGuidanceMode": int(mode), "LaneCentering": mode == LaneGuidanceMode.NRDR})
-        namespace = {"params": params, "lane_guidance_mode": mode, "LaneGuidanceMode": LaneGuidanceMode,
-                     "set_lane_guidance_mode": set_lane_guidance_mode}
-        exec(code, namespace)
-        expected = LaneGuidanceMode.MODEL_ONLY if mode == LaneGuidanceMode.BLENDFUL else mode
-        self.assertEqual(namespace["lane_guidance_mode"], expected)
-        self.assertEqual(params.values["LaneGuidanceMode"], int(expected))
-        self.assertEqual(params.values["LaneCentering"], expected == LaneGuidanceMode.NRDR)
+
+    class ModelState:
+      def __init__(self, chestnut):
+        self.chestnut = chestnut
+
+    # jetlink_adapter.attach() returns a joining model, which is not a ModelState.
+    jetlink = SimpleNamespace(chestnut=False)
+    for name, model, supported in (("Scarab", ModelState(False), True), ("bundled big", ModelState(True), False),
+                                   ("Jetlink", jetlink, True)):
+      for mode in LaneGuidanceMode:
+        with self.subTest(model=name, mode=mode):
+          params = MemoryParams({"LaneGuidanceMode": int(mode), "LaneCentering": mode == LaneGuidanceMode.NRDR})
+          namespace = {"params": params, "lane_guidance_mode": mode, "LaneGuidanceMode": LaneGuidanceMode,
+                       "set_lane_guidance_mode": set_lane_guidance_mode, "ModelState": ModelState, "model": model}
+          exec(code, namespace)
+          expected = mode if supported or mode != LaneGuidanceMode.BLENDFUL else LaneGuidanceMode.MODEL_ONLY
+          self.assertEqual(namespace["lane_guidance_mode"], expected)
+          self.assertEqual(params.values["LaneGuidanceMode"], int(expected))
+          self.assertEqual(params.values["LaneCentering"], expected == LaneGuidanceMode.NRDR)
 
 
 class TestLaneGuidanceMigration(unittest.TestCase):

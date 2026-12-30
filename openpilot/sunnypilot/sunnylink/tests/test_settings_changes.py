@@ -555,7 +555,7 @@ class TestLiveLaneCentering(OpenpilotTestCase):
     assert [(option["value"], option["label"]) for option in item["options"]] == [
       (0, "Off"), (2, "Blendful"), (1, "Star"),
     ]
-    assert "custom_model_active" in json.dumps(item["options"][1]["enablement"])
+    assert all("enablement" not in option for option in item["options"])
 
 
 class TestNotEngagedReplacement(OpenpilotTestCase):

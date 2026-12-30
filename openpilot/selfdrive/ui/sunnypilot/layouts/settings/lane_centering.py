@@ -2,7 +2,6 @@
 
 from collections.abc import Callable
 
-from openpilot.cereal import custom
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.nrdr.features.lateral.lane_guidance import (
   LaneGuidanceMode,
@@ -55,7 +54,7 @@ class LaneCenteringLayout(Widget):
     self._lane_guidance_mode = multiple_button_item_sp(
       title=tr("Lane Centering Method"),
       description=tr("Choose Blendful or Star lane-centering assistance; Off follows the model's path without added " +
-          "correction. Blendful requires a custom model; Star uses the tuning below."),
+          "correction. Blendful works with every model except the built-in big model; Star uses the tuning below."),
       buttons=[tr("Off"), tr("Blendful"), tr("Star")],
       selected_index=LANE_GUIDANCE_MODES.index(lane_guidance_mode_from_params(ui_state.params)),
       button_width=260,
@@ -126,15 +125,6 @@ class LaneCenteringLayout(Widget):
   def _write_allowed() -> bool:
     return tuning_write_allowed(ui_state.params, "LaneGuidanceMode", is_offroad=ui_state.is_offroad())
 
-  @staticmethod
-  def _custom_model_active() -> bool | None:
-    runner = ui_state.params.get("ModelRunnerTypeCache")
-    if runner is None:
-      # CLEAR_ON_ONROAD_TRANSITION makes this briefly unknown while the model
-      # manager rebuilds its derived cache.
-      return None
-    return runner == custom.ModelManagerSP.Runner.tinygrad
-
   def _settings_writable(self) -> bool:
     return self._write_allowed() and lane_guidance_mode_from_params(ui_state.params) == LaneGuidanceMode.NRDR
 
@@ -160,11 +150,7 @@ class LaneCenteringLayout(Widget):
     if not self._write_allowed():
       self._refresh()
       return
-    mode = LANE_GUIDANCE_MODES[value]
-    if mode == LaneGuidanceMode.BLENDFUL and self._custom_model_active() is not True:
-      self._refresh()
-      return
-    set_lane_guidance_mode(ui_state.params, mode)
+    set_lane_guidance_mode(ui_state.params, LANE_GUIDANCE_MODES[value])
     self._refresh()
 
   def _on_pause_on_signal(self, state: bool) -> None:
@@ -176,13 +162,7 @@ class LaneCenteringLayout(Widget):
 
   def _refresh(self) -> None:
     mode = lane_guidance_mode_from_params(ui_state.params)
-    custom_model_active = self._custom_model_active()
-    if mode == LaneGuidanceMode.BLENDFUL and custom_model_active is False:
-      set_lane_guidance_mode(ui_state.params, LaneGuidanceMode.MODEL_ONLY)
-      mode = LaneGuidanceMode.MODEL_ONLY
     self._lane_guidance_mode.action_item.set_selected_button(LANE_GUIDANCE_MODES.index(mode))
-    self._lane_guidance_mode.action_item.set_enabled_buttons(
-      {0, 1, 2} if custom_model_active is True or (custom_model_active is None and mode == LaneGuidanceMode.BLENDFUL) else {0, 2})
     self._pause_on_signal_toggle.action_item.set_state(
       bool(ui_state.params.get("LaneCenteringPauseOnSignal", return_default=True)))
     self._minimum_speed_control.action_item.refresh_from_param()

@@ -1837,7 +1837,7 @@
                   "widget": "multiple_button",
                   "title": "Lane Centering Method",
                   "description": "Choose Blendful or Star lane-centering assistance. Off follows the driving model's path without added lane-centering corrections.",
-                  "details": "Blendful blends lane guidance into the model path; Star adds a separate steering correction. Blendful requires a custom model.",
+                  "details": "Blendful blends lane guidance into the model path; Star adds a separate steering correction. Blendful works with every model except the built-in big model.",
                   "options": [
                     {
                       "value": 0,
@@ -1845,14 +1845,7 @@
                     },
                     {
                       "value": 2,
-                      "label": "Blendful",
-                      "enablement": [
-                        {
-                          "type": "capability",
-                          "field": "custom_model_active",
-                          "equals": true
-                        }
-                      ]
+                      "label": "Blendful"
                     },
                     {
                       "value": 1,
