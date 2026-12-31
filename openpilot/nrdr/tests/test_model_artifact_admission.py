@@ -65,11 +65,11 @@ def test_local_trial_picker_and_runner_pin_the_same_bytes_and_camera(tmp_path, r
     admission.admit_selected_artifact(path, selected, camera, device='QCOM')
 
 
-def test_preset_shares_only_the_pinned_chronos_weights(tmp_path, runtime):
+def test_preset_shares_only_the_pinned_scarab_weights(tmp_path, runtime):
   camera = (1344, 760)
-  entry = next(b for b in admission.qcom_experiments(camera) if b['short_name'] == 'Aragonos')
+  entry = next(b for b in admission.qcom_experiments(camera) if b['short_name'] == 'Aragonos v2')
   artifact = entry['models'][0]['artifact']
-  assert artifact['download_uri']['sha256'] == 'c0637eb4af4647f596c65e0c7685607c716785eabb02d787cdd0641975ac4c89'
+  assert artifact['download_uri']['sha256'] == 'b9a78e49046ce54f296c515de7f1d8566e8dcb38ced271a2b1d7ea9276c48553'
   path = tmp_path / artifact['file_name']
   path.write_bytes(b'SPTGPLN1test')
   artifact['download_uri']['sha256'] = admission.artifact_sha256(path)

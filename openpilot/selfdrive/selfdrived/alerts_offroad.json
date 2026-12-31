@@ -16,6 +16,10 @@
     "text": "Update failed. Ensure the software is correctly installed. Uninstall and re-install if this error persists, or reflash the device at flash.comma.ai.",
     "severity": 1
   },
+  "Offroad_ModelRetired": {
+    "text": "The original Aragonos model was retired. While parked, select Aragonos v2 or another small model in Models before driving.",
+    "severity": 1
+  },
   "Offroad_ChestnutBranch": {
     "text": "Chestnut detected! Switch to the %1 branch to use chestnut-class models.",
     "severity": -1

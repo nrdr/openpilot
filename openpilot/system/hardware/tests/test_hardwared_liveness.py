@@ -505,6 +505,7 @@ def test_worker_call_order_builds_snapshot_after_every_read():
 
 def test_startup_reads_pause_onroad_and_refresh_mutable_conditions_after_stop():
   values = {
+    "ModelManager_ActiveBundle": {"ref": "nrdr-aragonos-v1"},
     "Offroad_ConnectivityNeeded": b"needed",
     "DisableUpdates": False,
     "SnoozeUpdate": True,
@@ -533,6 +534,7 @@ def test_startup_reads_pause_onroad_and_refresh_mutable_conditions_after_stop():
   timing = Mock(side_effect=lambda _thread, _stage, stage_started, *_args: stage_started + 1.)
   namespace = {
     "apply_startup_policy": startup_policy,
+    "set_offroad_alert_if_changed": Mock(),
     "log_slow_hardware_stage": timing,
     "terms_version": b"terms",
     "terms_version_sp": b"terms-sp",
@@ -543,6 +545,7 @@ def test_startup_reads_pause_onroad_and_refresh_mutable_conditions_after_stop():
 
   stage_started = refresh_startup_conditions(None, params, startup_conditions, 10., {}, 1)
   expected_first_calls = [
+    ("get", "ModelManager_ActiveBundle"),
     ("get", "Offroad_ConnectivityNeeded"),
     ("get_bool", "DisableUpdates"),
     ("get_bool", "SnoozeUpdate"),
@@ -554,7 +557,10 @@ def test_startup_reads_pause_onroad_and_refresh_mutable_conditions_after_stop():
     ("get_bool", "IsDriverViewEnabled"),
   ]
   assert params.calls == expected_first_calls
+  alert = namespace["set_offroad_alert_if_changed"]
+  alert.assert_called_once_with("Offroad_ModelRetired", True)
   assert startup_conditions == {
+    "model_not_retired": False,
     "up_to_date": True,
     "no_excessive_actuation": True,
     "not_uninstalling": True,
@@ -567,6 +573,7 @@ def test_startup_reads_pause_onroad_and_refresh_mutable_conditions_after_stop():
   startup_policy.assert_called_once_with(startup_conditions)
 
   values.update({
+    "ModelManager_ActiveBundle": {"ref": "nrdr-aragonos-v2"},
     "SnoozeUpdate": False,
     "Offroad_ExcessiveActuation": b"fault",
     "DoUninstall": True,
@@ -581,7 +588,9 @@ def test_startup_reads_pause_onroad_and_refresh_mutable_conditions_after_stop():
 
   stage_started = refresh_startup_conditions(None, params, startup_conditions, stage_started, {}, 3)
   assert params.calls == expected_first_calls * 2
+  alert.assert_called_with("Offroad_ModelRetired", False)
   assert startup_conditions == {
+    "model_not_retired": True,
     "up_to_date": False,
     "no_excessive_actuation": False,
     "not_uninstalling": False,
@@ -592,6 +601,9 @@ def test_startup_reads_pause_onroad_and_refresh_mutable_conditions_after_stop():
   }
   assert stage_started == 30.
   assert startup_policy.call_count == 2
+  refresh_startup_conditions(None, params, startup_conditions, stage_started, {}, 4)
+  assert params.calls == expected_first_calls * 2 + expected_first_calls[1:]
+  assert alert.call_count == 2
 
 
 def test_startup_read_ownership_and_refresh_precedes_restart_decision():

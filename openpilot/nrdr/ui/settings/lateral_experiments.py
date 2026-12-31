@@ -8,7 +8,7 @@ LATERAL_EXPERIMENTS = (
    "Not used by PTM torque controllers. Takes effect next drive."),
   ("NrdrTurnDesireRefresh", "Turn Desire Refresh",
    "Experimental. Repeats a request while waiting to turn. Requires Lane Turn Desire. "
-   "Chronos, Kronos and Aragonos only get the initial request, even when this is on."),
+   "Chronos and Kronos only get the initial request, even when this is on."),
 )
 
 

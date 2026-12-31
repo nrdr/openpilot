@@ -40,13 +40,13 @@ class TestLaneTurnDesire(OpenpilotTestCase):
     controller.update_lane_turn(False, False, True, False, 7)
     assert controller.get_turn_direction() == TurnDirection.none
 
-  @parameterized.expand([(False,), (True,)])
-  def test_model_queue_repulse_requires_live_refresh(self, enabled):
+  @parameterized.expand([(name, enabled) for name in ("TSFDOM", "SCARAB", "Aragonos v2") for enabled in (False, True)])
+  def test_model_queue_repulse_requires_live_refresh(self, name, enabled):
     dh = DesireHelper()
     dh.turn_repulse = 12
     controller = dh.lane_turn_controller
     controller.enabled = True
-    controller.single_pulse = "TSFDOM" in SINGLE_PULSE_MODELS
+    controller.single_pulse = name in SINGLE_PULSE_MODELS
     controller.refresh_enabled = enabled
     controller.lane_turn_value = LANE_CHANGE_SPEED_MIN
     for frame in range(dh.turn_repulse + 1):
@@ -55,7 +55,7 @@ class TestLaneTurnDesire(OpenpilotTestCase):
       blank = enabled and frame == dh.turn_repulse - 1
       assert controller.get_turn_direction() == (TurnDirection.none if blank else TurnDirection.turnLeft)
 
-  @parameterized.expand([("CHRONOS",), ("C1.1",), ("ALKV1.2",), ("Aragonos",)])
+  @parameterized.expand([("CHRONOS",), ("C1.1",), ("ALKV1.2",)])
   def test_single_pulse_across_stop_and_param_reload(self, name):
     dh = DesireHelper()
     controller = dh.lane_turn_controller

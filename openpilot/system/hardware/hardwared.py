@@ -165,6 +165,13 @@ def refresh_startup_conditions(started_ts: float | None, params: Params, startup
   if started_ts is not None:
     return stage_started
 
+  # The retired preset is no longer selectable. Don't silently run its saved Chronos weights without its decoder.
+  if not startup_conditions.get("model_not_retired"):
+    saved = params.get("ModelManager_ActiveBundle")
+    retired = isinstance(saved, dict) and saved.get("ref") == "nrdr-aragonos-v1"
+    startup_conditions["model_not_retired"] = not retired
+    set_offroad_alert_if_changed("Offroad_ModelRetired", retired)
+
   connectivity_needed = params.get("Offroad_ConnectivityNeeded")
   stage_started = log_slow_hardware_stage("main", "connectivity_needed", stage_started, last_slow_stage_log, False, frame)
   disable_updates = False

@@ -274,22 +274,24 @@ def model_parser(helpers):
 
 
 @pytest.mark.parametrize('camera', [(1344, 760), (1928, 1208)])
-def test_aragonos_is_a_separate_saved_chronos_preset(camera, model_parser, helpers):
+def test_aragonos_v2_is_a_separate_saved_scarab_preset(camera, model_parser, helpers):
   entries = qcom_experiments(camera)
-  preset = next(b for b in entries if b['short_name'] == 'Aragonos')
+  assert not any(b['ref'] == 'nrdr-aragonos-v1' for b in entries)
+  preset = next(b for b in entries if b['short_name'] == 'Aragonos v2')
   full_frame = next(b for b in entries if b['overrides']['folder'] == 'Full frame experiment')
   assert preset['index'] == full_frame['index'] + 1
-  assert preset['overrides'] == {'folder': 'nrdr', 'lat': '.1', 'long': '.3'}
-  assert preset['ref'] != preset['base_ref'] and preset['base_short_name'] == 'C1.1'
-  base = dict(preset, short_name='C1.1', ref=preset['base_ref'], display_name='Chronos 1.1',
-              overrides={'folder': 'sunnypilot Models', 'lat': '.0', 'long': '.3'})
+  assert preset['overrides'] == {'folder': 'nrdr', 'lat': '.0', 'long': '.3'}
+  assert preset['ref'] == 'nrdr-aragonos-v2' and preset['display_name'] == 'Aragonos v2'
+  assert preset['base_ref'] == '8892f177ea11a9e20e5afba4cb88802b161eaf49' and preset['base_short_name'] == 'SCARAB'
+  base = dict(preset, short_name='SCARAB', ref=preset['base_ref'], display_name='Scarab (Crumbly Cheddar) Model (November 24, 2026)',
+              overrides={'folder': '2026 Deep RL Models', 'lat': '.0', 'long': '.3'})
   stock, aragonos = model_parser.parse_models({'bundles': [base, preset]})
   assert aragonos.models[0].artifact.to_dict() == stock.models[0].artifact.to_dict()
-  for model, lat in [(aragonos, '.1'), (stock, '.0')]:
+  for model in (aragonos, stock):
     params = ParamsMemory({'ModelManager_ActiveBundle': model.to_dict()})
     saved = helpers.get_selected_bundle(params)
     assert saved.ref == model.ref and saved.internalName == model.internalName
-    assert {o.key: o.value for o in saved.overrides}['lat'] == lat
+    assert {o.key: o.value for o in saved.overrides}['lat'] == '.0'
     assert saved.generation == 12 and saved.is20hz and saved.tinygradRef == preset['tinygrad_ref']
 
 

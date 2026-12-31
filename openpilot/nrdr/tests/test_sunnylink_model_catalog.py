@@ -90,6 +90,17 @@ def test_local_entry_is_not_duplicated_if_upstream_catalog_already_contains_it()
   assert catalog_response(params, [cheddar()])["ModelManager_ModelsCache"] == params.get("ModelManager_ModelsCache")
 
 
+def test_scarab_and_aragonos_v2_are_independently_selectable():
+  local = json.loads((ROOT / "openpilot/nrdr/config/model_artifacts.json").read_text())["qcom_experiments"]
+  preset = next(b for b in local if b["ref"] == "nrdr-aragonos-v2")
+  stock = {"ref": preset["base_ref"], "short_name": "SCARAB", "models": preset["models"]}
+  params = MemoryParams({"ModelManager_ModelsCache": {"bundles": [stock]}})
+  bundles = catalog_response(params, local)["ModelManager_ModelsCache"]["bundles"]
+  assert [b["short_name"] for b in bundles if b["models"] == stock["models"]] == ["SCARAB", "Aragonos v2"]
+  assert all(b["ref"] != "nrdr-aragonos-v1" for b in bundles)
+  assert params.get("ModelManager_ModelsCache") == {"bundles": [stock]}
+
+
 @pytest.mark.parametrize("compression", [False, True])
 def test_rpc_transports_catalog_override_but_keeps_saved_selection_and_values(compression):
   params = MemoryParams(settings())

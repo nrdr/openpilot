@@ -64,6 +64,7 @@ from openpilot.nrdr.features.lateral.lateral_speed_bound import LateralSpeedBoun
 
 PROCESS_NAME = "openpilot.selfdrive.modeld.modeld_tinygrad"
 BIG_MODEL_TIMEOUT = 60
+ARAGONOS_V2_CUTOFF = float(np.float32(50 * CV.MPH_TO_MS))  # Match carState.vEgo's Float32 precision at 50 mph.
 
 
 def _pkl_exists(path):
@@ -110,7 +111,7 @@ class ModelState(ModelStateBase):
       model_bundle = get_active_bundle(chestnut=chestnut)
     self.generation = model_bundle.generation if model_bundle is not None else None
     self.single_turn_pulse = getattr(model_bundle, 'internalName', None) in SINGLE_PULSE_MODELS
-    self.aragonos = getattr(model_bundle, 'ref', None) == 'nrdr-aragonos-v1'
+    self.aragonos_v2 = getattr(model_bundle, 'ref', None) == 'nrdr-aragonos-v2'
     overrides = {override.key: override.value for override in model_bundle.overrides} if model_bundle else {}
 
     self.LAT_SMOOTH_SECONDS = float(overrides.get('lat', ".0"))
@@ -289,12 +290,6 @@ class ModelState(ModelStateBase):
       desired_accel = model_output['action'][0, 1]
       action_speed = self.action_curvature_speed if self.action_curvature_speed is not None else max(2.5, v_lat)
       desired_curvature = model_output['action'][0, 0] / action_speed**2
-      if getattr(self, 'aragonos', False) and 'plan' in model_output and 0. < lat_action_t and v_ego < 50 * CV.MPH_TO_MS:
-        # Blend in curvature units at the action head's horizon before guidance and the single output filter.
-        weight = 0.25 * min(1., (50. - v_ego * CV.MS_TO_MPH) / 5.)
-        path = get_curvature_from_output(model_output, model_output['plan'][0], v_lat, lat_action_t, self.mlsim,
-                                         ptm_controller=ptm_controller)
-        desired_curvature += weight * (path - desired_curvature)
     if blendful is not None:
       desired_curvature += blendful(desired_curvature)
 
@@ -303,8 +298,11 @@ class ModelState(ModelStateBase):
 
     if ptm_controller or (self.generation is not None and self.generation >= 10): # smooth curvature for post FOF models
       if v_ego > self.MIN_LAT_CONTROL_SPEED:
-        desired_curvature = smooth_value(desired_curvature, prev_action.desiredCurvature,
-                                         PTM_LAT_SMOOTH_SECONDS if ptm_controller else self.LAT_SMOOTH_SECONDS)
+        # Filter the output only: changing LAT_SMOOTH_SECONDS would also advance Scarab's prediction horizon.
+        tau = PTM_LAT_SMOOTH_SECONDS if ptm_controller else self.LAT_SMOOTH_SECONDS
+        if not ptm_controller and getattr(self, 'aragonos_v2', False) and v_ego < ARAGONOS_V2_CUTOFF:
+          tau = 0.1
+        desired_curvature = smooth_value(desired_curvature, prev_action.desiredCurvature, tau)
       else:
         desired_curvature = prev_action.desiredCurvature
 

@@ -42,32 +42,32 @@
   },
   "qcom_experiments": [
     {
-      "short_name": "Aragonos",
-      "display_name": "Aragonos",
+      "short_name": "Aragonos v2",
+      "display_name": "Aragonos v2",
       "is_20hz": true,
       "is_big": false,
-      "ref": "nrdr-aragonos-v1",
-      "base_ref": "cc2fd49db586d9d01ef97d90a0fb98cbe11f92c2",
-      "base_short_name": "C1.1",
+      "ref": "nrdr-aragonos-v2",
+      "base_ref": "8892f177ea11a9e20e5afba4cb88802b161eaf49",
+      "base_short_name": "SCARAB",
       "environment": "development",
       "runner": "tinygrad",
       "index": 87,
       "minimum_selector_version": "21",
       "generation": "12",
-      "build_time": "2026-12-10T20:45:33Z",
+      "build_time": "2026-11-25T20:17:28Z",
       "overrides": {
         "folder": "nrdr",
-        "lat": ".1",
+        "lat": ".0",
         "long": ".3"
       },
       "models": [
         {
           "type": "chunked",
           "artifact": {
-            "file_name": "driving_chronos_1_1_december_02_2026_tinygrad.pkl",
+            "file_name": "driving_crumbly_cheddar_model_november_24_2026_tinygrad.pkl",
             "download_uri": {
-              "url": "https://huggingface.co/datasets/sunnypilot/sunnypilot_models_v1/resolve/main/models/recompiled1/model-Chronos%201.1%20%28December%2002%2C%202026%29-929/driving_chronos_1_1_december_02_2026_tinygrad.pkl",
-              "sha256": "c0637eb4af4647f596c65e0c7685607c716785eabb02d787cdd0641975ac4c89"
+              "url": "https://huggingface.co/datasets/sunnypilot/sunnypilot_models_v1/resolve/main/models/recompiled1/model-Crumbly%20Cheddar%20Model%20%28November%2024%2C%202026%29-914/driving_crumbly_cheddar_model_november_24_2026_tinygrad.pkl",
+              "sha256": "b9a78e49046ce54f296c515de7f1d8566e8dcb38ced271a2b1d7ea9276c48553"
             }
           }
         }

@@ -8,6 +8,7 @@ class NrdrParamKey(StrEnum):
   HONDA_BOSCH_A_RADAR = "HondaBoschARadar"
   NRDR_LONGITUDINAL_CONTROLLER = "NrdrLongitudinalController"
   OFFROAD_NEOS_UPDATE = "Offroad_NeosUpdate"
+  OFFROAD_MODEL_RETIRED = "Offroad_ModelRetired"
   RECORD_AUDIO_FEEDBACK = "RecordAudioFeedback"
   NRDR_ENGAGEMENT_SOUND_PACK = "NrdrEngagementSoundPack"
   NRDR_CONFIDENCE_BALL = "NrdrConfidenceBall"
@@ -193,6 +194,7 @@ ADDED_KEYS: frozenset[NrdrParamKey] = frozenset((
   NrdrParamKey.HONDA_BOSCH_A_RADAR,
   NrdrParamKey.NRDR_LONGITUDINAL_CONTROLLER,
   NrdrParamKey.OFFROAD_NEOS_UPDATE,
+  NrdrParamKey.OFFROAD_MODEL_RETIRED,
   NrdrParamKey.RECORD_AUDIO_FEEDBACK,
   NrdrParamKey.NRDR_ENGAGEMENT_SOUND_PACK,
   NrdrParamKey.NRDR_CONFIDENCE_BALL,
