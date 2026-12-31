@@ -1,0 +1,1 @@
+{"abi": "generic-onnx-warp-v2", "artifact_sha256": "01481f530e3fd763812d3d2bb639eabee3dbbb106a87c8384220ca32ac11e756", "camera": [1344, 760], "device": "QCOM", "source_sha256": null, "tinygrad_ref": "8ece463716190a5ccc93d6a0f3894b97f726eae2"}
